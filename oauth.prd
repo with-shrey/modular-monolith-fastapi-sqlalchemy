@@ -1,0 +1,307 @@
+# OAuth Social Login — QQ, WeChat, Alipay
+## Product Requirements Document
+
+---
+
+## 1. Overview
+
+Add social OAuth login via **QQ**, **WeChat (微信)**, and **Alipay (支付宝)** to the existing `users` module. Users can authenticate using any provider without a password; returning users with matching identities are logged in automatically. The feature slots into the existing Redis-backed, HMAC-signed cookie session system.
+
+---
+
+## 2. Goals
+
+- Users can initiate OAuth login for QQ, WeChat, or Alipay from `/api/v1/users/oauth/{provider}/authorize`.
+- After provider redirect, the callback at `/api/v1/users/oauth/{provider}/callback` exchanges the code, fetches user info, upserts the user, and issues a session cookie — identical to the existing `POST /login` response shape.
+- A single `User` may link multiple OAuth providers and/or an email+password credential.
+- Existing email-registered users who OAuth-in with a matching verified email are automatically linked.
+- No breaking changes to existing register/login/logout/me endpoints.
+
+---
+
+## 3. Providers
+
+### 3.1 QQ Connect
+- Protocol: OAuth 2.0 (Authorization Code)
+- Auth URL: `https://graph.qq.com/oauth2.0/authorize`
+- Token URL: `https://graph.qq.com/oauth2.0/token`
+- UserInfo URL: `https://graph.qq.com/user/get_user_info`
+- Unique identifier: OpenID (per-app), fetched from `https://graph.qq.com/oauth2.0/me`
+- Credentials needed: `QQ_APP_ID`, `QQ_APP_KEY`
+- Scopes: `get_user_info`
+
+### 3.2 WeChat Open Platform
+- Protocol: OAuth 2.0 (Authorization Code) — WeChat variant
+- Auth URL: `https://open.weixin.qq.com/connect/qrconnect` (PC QR scan)
+- Token URL: `https://api.weixin.qq.com/sns/oauth2/access_token`
+- UserInfo URL: `https://api.weixin.qq.com/sns/userinfo`
+- Unique identifier: `unionid` (preferred, cross-app) falling back to `openid`
+- Credentials needed: `WECHAT_APP_ID`, `WECHAT_APP_SECRET`
+- Scopes: `snsapi_login`
+- Note: WeChat requires `appid` query param (not `client_id`) and a `#wechat_redirect` fragment on the authorize URL.
+
+### 3.3 Alipay
+- Protocol: Alipay OAuth (non-standard; RSA2 signed requests, not Bearer tokens)
+- Auth URL: `https://openauth.alipay.com/oauth2/publicAppAuthorize.htm`
+- Token exchange method: `alipay.system.oauth.token` API call signed with RSA2
+- UserInfo method: `alipay.user.info.share` API call
+- Unique identifier: `user_id` (Alipay UID)
+- Credentials needed: `ALIPAY_APP_ID`, `ALIPAY_PRIVATE_KEY` (RSA2 PKCS8), `ALIPAY_PUBLIC_KEY` (Alipay's public key for response verification)
+- Scopes: `auth_user`
+
+---
+
+## 4. Domain Model Changes
+
+### 4.1 New value object: `OAuthProvider`
+```
+OAuthProvider = Literal["qq", "wechat", "alipay"]
+```
+
+### 4.2 New aggregate member: `OAuthIdentity`
+Added as a separate table linked to `User`. Not part of the `User` aggregate directly; managed via its own repository.
+
+Fields:
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID v7 | PK |
+| `user_id` | UUID | FK → `users.users.id` |
+| `provider` | VARCHAR(20) | `qq` / `wechat` / `alipay` |
+| `provider_user_id` | TEXT | Unique per provider (OpenID / unionid / Alipay UID) |
+| `access_token` | TEXT | Encrypted at rest |
+| `refresh_token` | TEXT | Nullable, encrypted |
+| `token_expires_at` | TIMESTAMPTZ | Nullable |
+| `raw_profile` | JSONB | Full provider user-info payload |
+| `created_at` | TIMESTAMPTZ | |
+| `updated_at` | TIMESTAMPTZ | |
+
+Unique constraint: `(provider, provider_user_id)`.
+
+### 4.3 `User` model changes
+- `hashed_password` becomes **nullable** (OAuth-only users have no password).
+- New factory: `User.register_via_oauth(display_name, email=None)` — raises `UserOAuthRegistered` event.
+- `email` becomes nullable for users who OAuth-register without a verified email from the provider.
+
+### 4.4 New domain events
+- `UserOAuthRegistered(aggregate_id, payload: {provider, provider_user_id, display_name})`
+- `UserOAuthLinked(aggregate_id, payload: {provider, provider_user_id})`
+
+---
+
+## 5. Application Layer
+
+### 5.1 New commands / handlers
+
+**`OAuthAuthorizeCommand`**
+- Input: `provider: OAuthProvider`, `redirect_uri: str`
+- Generates a cryptographically random `state` token (16 bytes hex), stores it in Redis with TTL=10 min keyed as `oauth_state:{state}` → `{provider, redirect_uri}`.
+- Returns the provider authorization URL with `state` embedded.
+
+**`OAuthCallbackCommand`**
+- Input: `provider`, `code`, `state`, `request`
+- Validates `state` from Redis (delete on use — one-time).
+- Exchanges `code` for tokens via provider-specific client.
+- Fetches user profile.
+- Upserts identity + user (see §6 flow).
+- Creates session via existing `SessionManager.create_session(...)`.
+- Returns `LoginResult`.
+
+### 5.2 Provider client abstraction
+```
+app/modules/users/infra/oauth/
+    base.py          # AbstractOAuthClient protocol
+    qq.py            # QQOAuthClient
+    wechat.py        # WeChatOAuthClient
+    alipay.py        # AlipayOAuthClient
+    factory.py       # get_oauth_client(provider) -> AbstractOAuthClient
+```
+
+`AbstractOAuthClient` protocol:
+```python
+def authorize_url(self, state: str, redirect_uri: str) -> str: ...
+async def exchange_code(self, code: str, redirect_uri: str) -> ProviderTokens: ...
+async def fetch_user_info(self, tokens: ProviderTokens) -> ProviderProfile: ...
+```
+
+`ProviderProfile` dataclass:
+```python
+@dataclass
+class ProviderProfile:
+    provider_user_id: str
+    display_name: str
+    avatar_url: str | None
+    email: str | None       # Only if provider supplies verified email
+    raw: dict
+```
+
+---
+
+## 6. Upsert / Account-Linking Logic
+
+```
+1. Look up OAuthIdentity by (provider, provider_user_id).
+   a. Found → load linked User, update tokens, return existing user.
+   b. Not found →
+      i.  If provider supplies verified email:
+          - Look up User by email.
+          - If found → link new OAuthIdentity to existing User (UserOAuthLinked event).
+          - If not found → create new User via register_via_oauth + new OAuthIdentity (UserOAuthRegistered event).
+      ii. If no email from provider → always create new User + OAuthIdentity.
+```
+
+All writes in a single `UnitOfWork` transaction.
+
+---
+
+## 7. API Endpoints
+
+All new endpoints under `router = APIRouter(prefix="/api/v1/users/oauth", tags=["oauth"])`.
+
+### `GET /api/v1/users/oauth/{provider}/authorize`
+Query params: `redirect_uri: str`
+Response `200`:
+```json
+{
+  "data": { "authorization_url": "https://..." },
+  "meta": { ... }
+}
+```
+
+### `GET /api/v1/users/oauth/{provider}/callback`
+Query params: `code: str`, `state: str`
+- On success: sets session cookie, returns `ResponseEnvelope[UserResult]` (same shape as `POST /login`).
+- Error responses:
+  - `400` — invalid/expired state, missing code
+  - `502` — provider API failure
+  - `409` — account conflict (edge case: two users with same email from different providers before linking)
+
+### Error codes (in `detail.code`):
+| Code | Meaning |
+|---|---|
+| `oauth_invalid_state` | State token missing or expired |
+| `oauth_provider_error` | Provider returned error in callback |
+| `oauth_exchange_failed` | Token exchange HTTP error |
+| `oauth_user_info_failed` | User info fetch HTTP error |
+
+---
+
+## 8. Settings
+
+New fields added to `app/settings.py` (all optional; absence disables the provider):
+
+```python
+# QQ
+qq_app_id: str | None = None
+qq_app_key: str | None = None
+
+# WeChat
+wechat_app_id: str | None = None
+wechat_app_secret: str | None = None
+
+# Alipay
+alipay_app_id: str | None = None
+alipay_private_key: str | None = None   # PEM, RSA2 PKCS8
+alipay_public_key: str | None = None    # Alipay's public key for response verification
+alipay_sandbox: bool = False
+```
+
+---
+
+## 9. Database Migration
+
+New Alembic migration in `app/modules/users/migrations/versions/002_add_oauth_identities.py`:
+- Make `users.hashed_password` nullable.
+- Create `users.oauth_identities` table (schema `users`).
+- Add index on `(provider, provider_user_id)`.
+- Add index on `user_id`.
+
+---
+
+## 10. Infrastructure
+
+### 10.1 HTTP client
+Use `httpx.AsyncClient` (already available via the existing infra pattern). Provider clients receive an injected `httpx.AsyncClient` instance for testability.
+
+### 10.2 Token encryption
+`access_token` and `refresh_token` stored encrypted using Fernet (`cryptography` library). Encryption key sourced from `settings.secret_key` (derived via HKDF). Add a helper at `app/infrastructure/auth/token_encryption.py`.
+
+### 10.3 Alipay signing
+Alipay requires RSA2 (SHA256withRSA) request signing and response verification. Use `cryptography` library directly (no `alipay-sdk` dependency — avoids unmaintained packages).
+
+---
+
+## 11. New Dependencies
+
+Add to `pyproject.toml`:
+- `cryptography` — Fernet token encryption + Alipay RSA2 signing (likely already present; confirm)
+- `httpx` — async HTTP for provider calls (likely already present; confirm)
+
+No additional OAuth framework (e.g., `authlib`) — implement provider clients directly to minimize attack surface and avoid version churn.
+
+---
+
+## 12. File Structure Changes
+
+```
+app/modules/users/
+├── domain/
+│   ├── model.py                  # MODIFIED: nullable password, register_via_oauth factory
+│   ├── events.py                 # MODIFIED: add UserOAuthRegistered, UserOAuthLinked
+│   ├── value_objects.py          # MODIFIED: add OAuthProvider literal type
+│   └── oauth_identity.py         # NEW: OAuthIdentity dataclass
+├── app/
+│   ├── handlers.py               # MODIFIED: add handle_oauth_authorize, handle_oauth_callback
+│   └── schemas.py                # MODIFIED: add OAuthAuthorizeRequest, OAuthCallbackRequest
+├── infra/
+│   ├── orm.py                    # MODIFIED: nullable hashed_password, add OAuthIdentityRow
+│   ├── repository.py             # MODIFIED: add get_oauth_identity, upsert_oauth_identity
+│   └── oauth/
+│       ├── __init__.py
+│       ├── base.py               # NEW
+│       ├── qq.py                 # NEW
+│       ├── wechat.py             # NEW
+│       ├── alipay.py             # NEW
+│       └── factory.py            # NEW
+├── api/v1/
+│   └── router.py                 # MODIFIED: add oauth router
+└── migrations/versions/
+    └── 002_add_oauth_identities.py  # NEW
+
+app/infrastructure/auth/
+└── token_encryption.py           # NEW: Fernet encrypt/decrypt helpers
+```
+
+---
+
+## 13. Testing Strategy
+
+### Unit tests (colocated, no Docker)
+- `infra/oauth/qq_test.py` — mock `httpx` responses, assert correct URL construction and profile parsing.
+- `infra/oauth/wechat_test.py` — same.
+- `infra/oauth/alipay_test.py` — assert RSA2 signature construction and response verification.
+- `app/handlers_test.py` — add tests for `handle_oauth_authorize` (state stored in mock Redis) and `handle_oauth_callback` (new user, existing user, link flows).
+- `domain/model_test.py` — test `register_via_oauth`, nullable password.
+
+### Integration tests (Docker)
+- `api/v1/router_test.py` — full authorize → callback round-trip using httpx mock transport or a local stub server for provider endpoints.
+
+---
+
+## 14. Security Considerations
+
+- **CSRF**: `state` is a random 16-byte token stored server-side in Redis; validated and deleted on use.
+- **Open redirect**: `redirect_uri` must match a whitelist stored in settings (`oauth_allowed_redirect_uris: list[str]`).
+- **Token storage**: Access/refresh tokens encrypted at rest with Fernet before DB write.
+- **Alipay response verification**: Always verify Alipay's RSA2 signature on every API response before trusting data.
+- **State expiry**: OAuth state tokens expire after 10 minutes.
+- **Provider error passthrough**: Never expose raw provider error messages to client; log internally, return generic `oauth_provider_error`.
+
+---
+
+## 15. Out of Scope
+
+- WeChat Mini Program login (different flow using `wx.login` JS SDK code).
+- Mobile WeChat in-app browser OAuth (`snsapi_userinfo` scope).
+- OAuth token refresh background job (can be added later).
+- UI / frontend redirect pages.
+- Account unlinking endpoint (post-MVP).

@@ -1,0 +1,30 @@
+# English translations
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: en\n"
+
+msgid "errors.user.not_found"
+msgstr "User not found"
+
+msgid "errors.user.email_taken"
+msgstr "Email address is already in use"
+
+msgid "errors.auth.invalid_credentials"
+msgstr "Invalid email or password"
+
+msgid "errors.auth.session_expired"
+msgstr "Your session has expired. Please log in again"
+
+msgid "validation.email.invalid"
+msgstr "Please enter a valid email address"
+
+msgid "validation.required"
+msgstr "This field is required"
+
+msgid "validation.string.max_length"
+msgstr "Value is too long"
+
+msgid "validation.integer.min"
+msgstr "Value is too small"

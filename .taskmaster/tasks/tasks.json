@@ -1,0 +1,1054 @@
+{
+  "projectsetup": {
+    "tasks": [
+      {
+        "id": "1",
+        "title": "Project foundation setup and dependencies",
+        "description": "Initialize project structure, configure uv package manager, install all required dependencies, and set up development tools",
+        "details": "1. Update pyproject.toml with all dependencies from §19 Package Manifest: fastapi>=0.115, uvicorn[standard], sqlalchemy>=2.0, asyncpg, alembic, pydantic-settings, redis[asyncio]>=5.0, aiobotocore, boto3, all OTEL packages, structlog, passlib[bcrypt], itsdangerous, babel, secure, asgi-correlation-id, uuid7, httpx, tenacity, anyio, orjson, python-multipart. 2. Add dev dependencies: pytest>=8, pytest-asyncio, pytest-cov, factory-boy, testcontainers[postgres,redis,minio], ruff, mypy, pre-commit, import-linter, pip-audit. 3. Configure tool.pytest.ini_options with asyncio_mode=auto, testpaths=[\"src\", \"tests\"], coverage>=80%. 4. Configure tool.mypy with strict=true and pydantic plugin. 5. Configure tool.ruff with line-length=100, target-version=py312 (or py313), select=[\"E\",\"F\",\"I\",\"UP\",\"B\",\"SIM\",\"TCH\"]. 6. Create src/ directory structure per §6. 7. Create docker-compose.yml with postgres, redis, minio, and otel-collector services. 8. Create .env.example per §15 with all variables. 9. Run uv sync --all-extras to install. 10. Initialize git pre-commit hooks.",
+        "testStrategy": "Verify: (1) uv.lock is generated, (2) all packages install without conflicts, (3) docker-compose up -d starts all services, (4) pre-commit hooks are registered, (5) src/ directory structure matches §6",
+        "priority": "high",
+        "dependencies": [],
+        "status": "done",
+        "subtasks": [
+          {
+            "id": 1,
+            "title": "Configure pyproject.toml with core and dev dependencies",
+            "description": "Update pyproject.toml to include all production dependencies (fastapi, uvicorn, sqlalchemy, asyncpg, alembic, pydantic-settings, redis, aiobotocore, boto3, OTEL packages, structlog, passlib, itsdangerous, babel, secure, asgi-correlation-id, uuid7, httpx, tenacity, anyio, orjson, python-multipart) and all dev dependencies (pytest, pytest-asyncio, pytest-cov, factory-boy, testcontainers, ruff, mypy, pre-commit, import-linter, pip-audit) with correct version constraints per §19 Package Manifest",
+            "dependencies": [],
+            "details": "Follow the exact dependency specifications from §19 Package Manifest in the PRD. Set requires-python to '>=3.12' (or '>=3.13' if targeting py313). Include all OTEL instrumentation packages (fastapi, sqlalchemy, redis, httpx, logging). Add tool.pytest.ini_options with asyncio_mode='auto', testpaths=['src', 'tests'], and coverage options. Add tool.mypy with strict=true and pydantic plugin. Add tool.ruff with line-length=100, target-version='py312' (or py313), and select rules. Add tool.importlinter configuration with root_packages and forbidden cross-domain import contracts. Ensure all version constraints match the PRD: fastapi>=0.115, uvicorn[standard]>=0.30, sqlalchemy>=2.0, redis[asyncio]>=5.0, pytest>=8, etc.",
+            "status": "done",
+            "testStrategy": "Verify pyproject.toml syntax is valid and contains all required sections. Run `uv sync --all-extras` (in subsequent subtask) to ensure all dependencies resolve without conflicts. Check that tool configurations are present for pytest, mypy, ruff, and importlinter.",
+            "parentId": "undefined",
+            "updatedAt": "2026-03-12T11:49:13.680Z"
+          },
+          {
+            "id": 2,
+            "title": "Create src/ directory structure per §6 with all domain packages",
+            "description": "Create the complete src/ directory structure following §6 Project Structure exactly: src/main.py, src/settings.py, src/conftest.py, src/shared_kernel/ (with domain/, infra/, i18n/, utils/ subdirectories), src/domains/users/ (with contracts/, domain/, app/, infra/, api/v1/, migrations/ subdirectories), src/infrastructure/ (with auth/, gateway/, logging/, telemetry/ subdirectories), and tests/e2e/ for end-to-end tests",
+            "dependencies": [],
+            "details": "Create all directories with __init__.py files where needed for Python package recognition. The structure must match §6 exactly: shared_kernel contains domain/events.py, domain/value_objects.py, domain/exceptions.py, infra/db.py, infra/redis.py, infra/outbox.py, infra/inbox.py, infra/uow.py, infra/storage.py, i18n/translator.py, i18n/middleware.py, i18n/locales/ (with en/, zh-Hans/, zh-Hant/ subdirectories for LC_MESSAGES), utils/pagination.py, utils/datetime.py. The users domain should have contracts/__init__.py, contracts/queries.py, contracts/events.py, domain/model.py, domain/value_objects.py, domain/events.py, domain/exceptions.py, domain/repository.py, app/commands.py, app/queries.py, app/handlers.py, app/query_handlers.py, infra/orm.py, infra/repository.py, infra/event_handlers.py, api/v1/router.py, api/v1/schemas.py, api/v1/deps.py, migrations/env.py, migrations/versions/. Infrastructure should have auth/session.py, auth/middleware.py, auth/password.py, auth/dependencies.py, gateway/request_id.py, gateway/validation_handler.py, gateway/security_headers.py, logging/config.py, logging/middleware.py, telemetry/otel.py, telemetry/crash_reporter.py, telemetry/metrics.py. Tests should have tests/e2e/conftest.py. Create empty placeholder files (with docstrings or pass statements) so the structure is complete but not yet implemented.",
+            "status": "done",
+            "testStrategy": "Verify all directories exist with correct names and hierarchy. Run `find src -type f -name '*.py' | wc -l` to confirm multiple Python files created. Check that key directories (src/shared_kernel/, src/domains/users/, src/infrastructure/, tests/e2e/) exist. Verify __init__.py files are present where needed for package imports.",
+            "parentId": "undefined",
+            "updatedAt": "2026-03-12T11:49:53.556Z"
+          },
+          {
+            "id": 3,
+            "title": "Create docker-compose.yml with postgres, redis, minio, and otel-collector services",
+            "description": "Create docker-compose.yml file defining all infrastructure services needed for local development: PostgreSQL with initialization for app_db database, Redis for sessions/streams/cache, MinIO for S3-compatible object storage (ports 9000 for API, 9001 for console), and OpenTelemetry Collector for observability pipeline",
+            "dependencies": [],
+            "details": "Define four services: (1) postgres - use postgres:16-alpine image, expose port 5432, set POSTGRES_DB=app_db, POSTGRES_USER=app, POSTGRES_PASSWORD=app, create volume postgres_data; (2) redis - use redis:7-alpine image, expose port 6379, add health check with redis-cli ping, create volume redis_data; (3) minio - use minio/minio:latest image, command 'server /data --console-address :9001', expose ports 9000 and 9001, set MINIO_ROOT_USER=minioadmin and MINIO_ROOT_PASSWORD=minioadmin, create volume minio_data; (4) otel-collector - use otel/opentelemetry-collector-contrib:latest image, expose port 4317 (gRPC) and 4318 (HTTP), mount config file (./otel-collector-config.yaml). Add a networks section defining an 'app-network' bridge network. Add health checks for postgres (pg_isready) and redis (redis-cli ping). All services should restart unless-stopped.",
+            "status": "done",
+            "testStrategy": "Verify docker-compose.yml is valid YAML syntax. Run `docker compose config` to validate the configuration. Test starting services with `docker compose up -d` and verify all four services start successfully. Check that postgres is accessible on localhost:5432, redis on localhost:6379, and minio console on localhost:9001.",
+            "parentId": "undefined",
+            "updatedAt": "2026-03-12T11:50:09.293Z"
+          },
+          {
+            "id": 4,
+            "title": "Create .env.example with all application configuration variables per §15",
+            "description": "Replace the current .env.example (which contains TaskMaster API keys) with a comprehensive application configuration template containing all environment variables from §15 Configuration & Environment: application settings (APP_ENV, APP_VERSION, DEBUG, DEFAULT_LOCALE, ALLOWED_LOCALES), database configuration (DATABASE_URL, pool settings), Redis URL, session configuration (SESSION_SECRET_KEY, SESSION_TTL, cookie settings, CSRF_ENABLED), storage configuration (STORAGE_ENDPOINT_URL, access keys, region, bucket prefix), observability settings (LOG_LEVEL, LOG_FORMAT, OTEL service name/version, exporter endpoint, traces sampler), and security settings (ALLOWED_ORIGINS)",
+            "dependencies": [],
+            "details": "The .env.example must include all variables from §15 with appropriate placeholder values suitable for local development. Structure with clear section comments: # Application, # Database, # Redis, # Session, # Object Storage (MinIO dev / S3 prod), # Observability, # Security. Key values: APP_ENV=development, APP_VERSION=0.1.0, DEBUG=true, DEFAULT_LOCALE=en, ALLOWED_LOCALES=en,zh-Hans,zh-Hant, DATABASE_URL=postgresql+asyncpg://app:app@localhost:5432/app_db, DATABASE_POOL_SIZE=10, DATABASE_MAX_OVERFLOW=20, REDIS_URL=redis://localhost:6379/0, SESSION_SECRET_KEY=change-me-use-32-random-bytes (with warning comment), SESSION_TTL=86400, SESSION_COOKIE_NAME=session_id, SESSION_COOKIE_SECURE=false, SESSION_COOKIE_SAMESITE=lax, CSRF_ENABLED=true, STORAGE_ENDPOINT_URL=http://localhost:9000, STORAGE_ACCESS_KEY_ID=minioadmin, STORAGE_SECRET_ACCESS_KEY=minioadmin, STORAGE_REGION=us-east-1, STORAGE_BUCKET_PREFIX=dev, LOG_LEVEL=INFO, LOG_FORMAT=console, OTEL_SERVICE_NAME=app-backend, OTEL_SERVICE_VERSION=0.1.0, OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317, OTEL_EXPORTER_OTLP_PROTOCOL=grpc, OTEL_TRACES_SAMPLER=parentbased_always_on, OTEL_TRACES_SAMPLER_ARG=1.0, ALLOWED_ORIGINS=http://localhost:3000. Add comments explaining production overrides where relevant.",
+            "status": "done",
+            "testStrategy": "Verify .env.example contains all required variables from §15. Check that the file includes section comments for organization. Verify DATABASE_URL, REDIS_URL, and STORAGE_ENDPOINT_URL point to localhost services. Confirm SESSION_SECRET_KEY has a warning comment about changing it. Count variables to ensure comprehensive coverage (should have 25+ configuration variables).",
+            "parentId": "undefined",
+            "updatedAt": "2026-03-12T11:50:23.644Z"
+          },
+          {
+            "id": 5,
+            "title": "Install dependencies with uv sync and initialize git pre-commit hooks",
+            "description": "Run `uv sync --all-extras` to install all production and development dependencies defined in pyproject.toml, generating uv.lock file. Then run `pre-commit install` to set up git pre-commit hooks for automated code quality checks (ruff, mypy, pytest) before each commit",
+            "dependencies": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "details": "Execute `uv sync --all-extras` from the project root to install all dependencies including optional dev dependencies. This will create or update uv.lock with resolved dependency versions and install packages into the virtual environment. Verify the command completes without conflicts or errors. Then execute `pre-commit install` to register pre-commit hooks. Create a .pre-commit-config.yaml file if it doesn't exist, defining hooks for: (1) ruff check and format, (2) mypy type checking, (3) import-linter for cross-domain import validation, (4) trailing whitespace removal, (5) yaml validation. The hooks should run on commit to enforce code quality standards. Verify both commands complete successfully and that .git/hooks/pre-commit file is created.",
+            "status": "done",
+            "testStrategy": "Verify: (1) uv.lock file is generated and contains resolved dependencies, (2) virtual environment (.venv/) contains installed packages - check with `uv pip list`, (3) no dependency conflicts or installation errors occur, (4) .git/hooks/pre-commit file exists and is executable, (5) pre-commit hooks are functional - test with `pre-commit run --all-files`, (6) all required CLI tools (pytest, ruff, mypy, alembic) are available in the environment.",
+            "parentId": "undefined",
+            "updatedAt": "2026-03-12T11:51:24.361Z"
+          }
+        ],
+        "updatedAt": "2026-03-12T11:51:24.361Z"
+      },
+      {
+        "id": "2",
+        "title": "Shared kernel — domain primitives and base infrastructure",
+        "description": "Implement shared_kernel package with domain events, value objects, base exceptions, and core utilities",
+        "details": "1. Create src/shared_kernel/domain/events.py with DomainEvent frozen dataclass (event_id: UUID, event_type: str, aggregate_id: UUID, aggregate_type: str, occurred_at: datetime, payload: dict, schema_version: int=1). Use UUID v7 via uuid7 library. 2. Create src/shared_kernel/domain/value_objects.py with frozen Pydantic models: Money (amount: Decimal, currency: str), Email (value: EmailStr), PhoneNumber (value: str with validation). 3. Create src/shared_kernel/domain/exceptions.py with base DomainError, NotFoundError, ValidationError, ConflictError. 4. Create src/shared_kernel/utils/pagination.py with offset and cursor pagination helpers. 5. Create src/shared_kernel/utils/datetime.py with UTC helpers. 6. Add co-located test files for each module: test_events.py, test_value_objects.py, test_pagination.py, test_datetime.py using pytest. 7. Ensure all tests pass with pytest.",
+        "testStrategy": "Unit tests: (1) DomainEvent creates UUID v7 with correct time ordering, (2) Money enforces positive amounts and valid currency codes, (3) Email validates format, (4) PhoneNumber validates international format, (5) pagination helpers correctly calculate offsets and cursors",
+        "priority": "high",
+        "dependencies": [
+          "1"
+        ],
+        "status": "done",
+        "subtasks": [
+          {
+            "id": 1,
+            "title": "Create domain events module with DomainEvent dataclass",
+            "description": "Implement the core DomainEvent frozen dataclass in src/shared_kernel/domain/events.py with all required fields and UUID v7 generation",
+            "dependencies": [],
+            "details": "Create src/shared_kernel/domain/events.py with DomainEvent as a frozen dataclass containing: event_id (UUID), event_type (str), aggregate_id (UUID), aggregate_type (str), occurred_at (datetime), payload (dict), schema_version (int=1). Use the uuid7 library for UUID v7 generation to ensure time-ordered event IDs. Add __post_init__ to auto-generate event_id and occurred_at if not provided. Ensure the dataclass is frozen for immutability. Create co-located test_events.py to verify UUID v7 generation, time ordering of sequential events, and immutability of the dataclass.",
+            "status": "pending",
+            "testStrategy": "Unit tests in test_events.py: (1) DomainEvent creates UUID v7 with correct timestamp encoding, (2) Sequential events have time-ordered UUIDs, (3) Frozen dataclass prevents modification, (4) All required fields are properly initialized, (5) occurred_at defaults to current UTC time",
+            "parentId": "undefined"
+          },
+          {
+            "id": 2,
+            "title": "Create value objects module with Money, Email, and PhoneNumber",
+            "description": "Implement frozen Pydantic models for Money, Email, and PhoneNumber value objects in src/shared_kernel/domain/value_objects.py with validation logic",
+            "dependencies": [],
+            "details": "Create src/shared_kernel/domain/value_objects.py with three frozen Pydantic BaseModels: (1) Money with amount (Decimal) and currency (str), add @field_validator to ensure amount > 0 and currency is valid ISO 4217 code (use set of common codes like USD, EUR, GBP, etc.), (2) Email with value (EmailStr from pydantic), (3) PhoneNumber with value (str) and @field_validator using regex pattern for international format (E.164: ^\\+[1-9]\\d{1,14}$). Set model_config with frozen=True for immutability. Create co-located test_value_objects.py with comprehensive validation tests.",
+            "status": "pending",
+            "testStrategy": "Unit tests in test_value_objects.py: (1) Money rejects negative/zero amounts, (2) Money validates currency codes (accept USD/EUR, reject XXX), (3) Email validates format via EmailStr, (4) PhoneNumber accepts valid E.164 format (+1234567890), (5) PhoneNumber rejects invalid formats (missing +, letters, too short/long)",
+            "parentId": "undefined"
+          },
+          {
+            "id": 3,
+            "title": "Create domain exceptions hierarchy",
+            "description": "Implement base domain exception classes in src/shared_kernel/domain/exceptions.py with DomainError and specific error types",
+            "dependencies": [],
+            "details": "Create src/shared_kernel/domain/exceptions.py with exception hierarchy: (1) DomainError(Exception) as base with __init__(self, message: str, code: str | None = None, details: dict | None = None), (2) NotFoundError(DomainError) with default code='NOT_FOUND', (3) ValidationError(DomainError) with default code='VALIDATION_ERROR' and optional field_errors: dict, (4) ConflictError(DomainError) with default code='CONFLICT'. Each exception should store message, code, and details/field_errors for structured error handling. All exceptions should be well-documented with docstrings explaining usage.",
+            "status": "pending",
+            "testStrategy": "Unit tests in test_exceptions.py: (1) DomainError stores message, code, and details, (2) NotFoundError has correct default code, (3) ValidationError accepts field_errors dict, (4) ConflictError inheritance chain works correctly, (5) All exceptions are caught by except DomainError",
+            "parentId": "undefined"
+          },
+          {
+            "id": 4,
+            "title": "Create utility modules for pagination and datetime helpers",
+            "description": "Implement pagination helpers in src/shared_kernel/utils/pagination.py and UTC datetime utilities in src/shared_kernel/utils/datetime.py",
+            "dependencies": [],
+            "details": "Create two utility modules: (1) src/shared_kernel/utils/pagination.py with OffsetPagination(offset: int, limit: int) and CursorPagination(cursor: str | None, limit: int) dataclasses/Pydantic models, plus helper functions: calculate_offset(page: int, page_size: int) -> int, encode_cursor(data: dict) -> str (base64 JSON), decode_cursor(cursor: str) -> dict. (2) src/shared_kernel/utils/datetime.py with utcnow() -> datetime (timezone-aware UTC), to_utc(dt: datetime) -> datetime, format_iso8601(dt: datetime) -> str, parse_iso8601(s: str) -> datetime. Create co-located test_pagination.py and test_datetime.py.",
+            "status": "pending",
+            "testStrategy": "Unit tests: (1) test_pagination.py - calculate_offset returns correct values for various page/size combinations, encode_cursor and decode_cursor are inverse operations, cursor encoding handles edge cases (empty dict, special chars). (2) test_datetime.py - utcnow returns timezone-aware UTC datetime, to_utc converts naive and aware datetimes correctly, ISO8601 format/parse roundtrip works",
+            "parentId": "undefined"
+          },
+          {
+            "id": 5,
+            "title": "Create __init__.py files and run full test suite",
+            "description": "Add package __init__.py files to make modules importable, ensure dependencies are in pyproject.toml, and verify all tests pass with pytest",
+            "dependencies": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "details": "Create __init__.py files at: src/shared_kernel/__init__.py, src/shared_kernel/domain/__init__.py, src/shared_kernel/utils/__init__.py. Add proper imports to make key classes easily accessible (e.g., from shared_kernel.domain import DomainEvent). Update pyproject.toml dependencies to include: pydantic[email], uuid7, pytest, pytest-asyncio (if needed). Run pytest from project root to execute all co-located test files (test_events.py, test_value_objects.py, test_exceptions.py, test_pagination.py, test_datetime.py). Ensure 100% test pass rate. Verify imports work by running: python -c 'from shared_kernel.domain import DomainEvent, Money, Email, DomainError'.",
+            "status": "pending",
+            "testStrategy": "Integration validation: (1) All __init__.py files allow imports to work, (2) pytest discovers and runs all 5+ test files, (3) All tests pass with 0 failures, (4) Dependencies installed correctly (pytest --co shows all tests), (5) Key classes importable via simple paths (from shared_kernel.domain import ...)",
+            "parentId": "undefined"
+          }
+        ],
+        "updatedAt": "2026-03-12T11:53:54.370Z"
+      },
+      {
+        "id": "3",
+        "title": "Database infrastructure — SQLAlchemy engine, session management, and outbox/inbox patterns",
+        "description": "Set up async PostgreSQL connection, implement transactional outbox and inbox patterns per §5 and §9",
+        "details": "1. Create src/shared_kernel/infra/db.py with async SQLAlchemy engine using asyncpg, pool_pre_ping=True, connection pool config from settings. 2. Create async_sessionmaker factory. 3. Create src/shared_kernel/infra/outbox.py with OutboxRepository implementing: (a) insert(event: DomainEvent, schema: str) -> inserts into {schema}.outbox table, (b) fetch_pending(limit, schema) -> SELECT ... FOR UPDATE SKIP LOCKED, (c) mark_relayed(event_id, schema). 4. Create src/shared_kernel/infra/inbox.py with InboxRepository: (a) upsert(event_id, event_type, payload, schema), (b) is_processed(event_id, schema) -> bool, (c) mark_processed(event_id, schema), (d) fetch_failed_for_retry(schema) with exponential backoff logic (5s, 30s, 2m, 10m, 1h, dead). 5. Create src/shared_kernel/infra/uow.py with UnitOfWork context manager that wraps session.begin(), supports collect_events() and flush_to_outbox(). 6. Add test_outbox.py and test_inbox.py with testcontainers[postgres]. 7. Ensure idempotency: inserting same event_id twice in inbox should not raise error.",
+        "testStrategy": "Integration tests with testcontainers: (1) outbox inserts event and retrieves it with FOR UPDATE SKIP LOCKED, (2) concurrent workers do not fetch same event, (3) inbox.is_processed() returns true after mark_processed(), (4) failed events are retried with exponential backoff, (5) after 6 retries status becomes 'dead'",
+        "priority": "high",
+        "dependencies": [
+          "2"
+        ],
+        "status": "done",
+        "subtasks": [
+          {
+            "id": 1,
+            "title": "Create async SQLAlchemy engine and session factory in db.py",
+            "description": "Implement src/shared_kernel/infra/db.py with async SQLAlchemy engine using asyncpg driver, configure connection pooling with pool_pre_ping, and create async_sessionmaker factory",
+            "dependencies": [],
+            "details": "Create src/shared_kernel/infra/db.py module. Import AsyncEngine, create_async_engine from sqlalchemy.ext.asyncio, and async_sessionmaker. Load DATABASE_URL from settings (must use postgresql+asyncpg:// scheme). Configure engine with: pool_pre_ping=True (to handle stale connections), echo=settings.DEBUG (SQL logging in dev), pool_size=settings.DATABASE_POOL_SIZE (default 10), max_overflow=settings.DATABASE_MAX_OVERFLOW (default 20), pool_recycle=3600 (recycle connections every hour). Create async_sessionmaker bound to engine with: class_=AsyncSession, expire_on_commit=False (to allow access to objects after commit). Export both engine and sessionmaker factory. Add docstrings explaining pool configuration and asyncpg driver requirement. Handle import of NullPool for migration contexts where connection pooling should be disabled.",
+            "status": "pending",
+            "testStrategy": "Integration test with testcontainers[postgres]: (1) verify engine creates connections successfully, (2) verify pool_pre_ping detects and discards stale connections by forcibly closing postgres container and restarting, (3) verify sessionmaker creates valid AsyncSession instances, (4) verify sessions can execute simple queries, (5) verify DATABASE_URL validation rejects non-asyncpg URLs in settings",
+            "parentId": "undefined"
+          },
+          {
+            "id": 2,
+            "title": "Implement OutboxRepository with insert, fetch_pending, and mark_relayed methods",
+            "description": "Create src/shared_kernel/infra/outbox.py with OutboxRepository class implementing transactional outbox pattern operations for persisting and relaying domain events",
+            "dependencies": [
+              1
+            ],
+            "details": "Create src/shared_kernel/infra/outbox.py module. Define OutboxRepository class with async methods: (1) insert(session: AsyncSession, event: DomainEvent, schema: str) -> executes INSERT INTO {schema}.outbox (event_id, event_type, aggregate_id, aggregate_type, occurred_at, payload, schema_version) VALUES (...) using event fields, serializes payload as JSONB; (2) fetch_pending(session: AsyncSession, limit: int, schema: str) -> List[dict] executes SELECT * FROM {schema}.outbox WHERE relayed_at IS NULL ORDER BY occurred_at LIMIT :limit FOR UPDATE SKIP LOCKED to fetch unrelayed events without blocking concurrent workers; (3) mark_relayed(session: AsyncSession, event_id: UUID, schema: str) -> executes UPDATE {schema}.outbox SET relayed_at = NOW() WHERE event_id = :event_id. Use text() from SQLAlchemy for raw SQL with schema interpolation (validated/sanitized). Return typed results. Add comprehensive docstrings explaining FOR UPDATE SKIP LOCKED semantics and why JSONB is used for payload storage.",
+            "status": "pending",
+            "testStrategy": "Integration test with testcontainers[postgres]: (1) insert event and verify it's stored in outbox table with relayed_at=NULL, (2) fetch_pending returns inserted event, (3) concurrent workers calling fetch_pending do not fetch same event (verify FOR UPDATE SKIP LOCKED), (4) mark_relayed sets relayed_at timestamp, (5) fetching again after mark_relayed returns empty list, (6) verify JSONB payload is correctly serialized and deserialized",
+            "parentId": "undefined"
+          },
+          {
+            "id": 3,
+            "title": "Implement InboxRepository with upsert, is_processed, mark_processed, and fetch_failed_for_retry methods",
+            "description": "Create src/shared_kernel/infra/inbox.py with InboxRepository class implementing idempotent event processing tracking and exponential backoff retry logic",
+            "dependencies": [
+              1
+            ],
+            "details": "Create src/shared_kernel/infra/inbox.py module. Define InboxRepository class with async methods: (1) upsert(session: AsyncSession, event_id: UUID, event_type: str, payload: dict, schema: str) -> executes INSERT INTO {schema}.inbox (event_id, event_type, payload, received_at) VALUES (...) ON CONFLICT (event_id) DO NOTHING to ensure idempotency (duplicate event_ids are silently ignored); (2) is_processed(session: AsyncSession, event_id: UUID, schema: str) -> bool executes SELECT processed_at IS NOT NULL FROM {schema}.inbox WHERE event_id = :event_id; (3) mark_processed(session: AsyncSession, event_id: UUID, schema: str) -> executes UPDATE {schema}.inbox SET processed_at = NOW(), retry_count = 0 WHERE event_id = :event_id; (4) fetch_failed_for_retry(session: AsyncSession, schema: str, limit: int = 100) -> List[dict] executes SELECT * FROM {schema}.inbox WHERE processed_at IS NULL AND retry_count < 6 AND next_retry_at <= NOW() ORDER BY next_retry_at LIMIT :limit FOR UPDATE SKIP LOCKED. On failure, update retry_count and calculate next_retry_at using exponential backoff schedule: [5s, 30s, 2m, 10m, 1h, dead after 6 attempts]. Implement calculate_next_retry helper using retry_count to determine delay. Use text() for SQL with proper parameter binding.",
+            "status": "pending",
+            "testStrategy": "Integration test with testcontainers[postgres]: (1) upsert event and verify it's inserted with processed_at=NULL, (2) upserting same event_id again does not raise error or create duplicate (idempotency check), (3) is_processed returns false for new event and true after mark_processed, (4) mark_processed sets processed_at timestamp and resets retry_count, (5) failed events (processed_at=NULL with retry logic) are returned by fetch_failed_for_retry, (6) verify exponential backoff: retry_count 0->5s, 1->30s, 2->2m, 3->10m, 4->1h, 5->dead (next_retry_at far in future or excluded), (7) events with retry_count=6 are not returned by fetch_failed_for_retry",
+            "parentId": "undefined"
+          },
+          {
+            "id": 4,
+            "title": "Implement UnitOfWork context manager with event collection and outbox flushing",
+            "description": "Create src/shared_kernel/infra/uow.py with UnitOfWork async context manager that wraps session transactions, collects domain events, and automatically flushes them to outbox on commit",
+            "dependencies": [
+              1,
+              2
+            ],
+            "details": "Create src/shared_kernel/infra/uow.py module. Define UnitOfWork class as async context manager with: (1) __init__(session: AsyncSession, schema: str, outbox_repo: OutboxRepository) storing session, schema, and outbox repository reference, plus events list for collecting domain events; (2) async __aenter__() -> begins session transaction with session.begin(), returns self; (3) async __aexit__(exc_type, exc_val, exc_tb) -> if no exception, flush collected events to outbox, then commit; if exception, rollback; (4) collect_events(*events: DomainEvent) -> appends events to internal list; (5) async flush_to_outbox() -> iterates collected events and calls outbox_repo.insert(self.session, event, self.schema) for each, then clears event list. The UnitOfWork ensures that domain events are persisted in the same transaction as the aggregate mutation, guaranteeing atomic consistency. Add comprehensive docstrings explaining transactional outbox pattern and usage example showing how application code collects events via uow.collect_events() and relies on automatic flushing during commit.",
+            "status": "pending",
+            "testStrategy": "Integration test with testcontainers[postgres]: (1) create UnitOfWork, collect events, commit - verify events are in outbox table, (2) create UnitOfWork, collect events, raise exception - verify rollback occurs and events are NOT in outbox (atomicity check), (3) verify flush_to_outbox inserts all collected events in single transaction, (4) verify events list is cleared after flush, (5) test that aggregates can be mutated and events collected within same UnitOfWork session and both persist together on commit",
+            "parentId": "undefined"
+          },
+          {
+            "id": 5,
+            "title": "Create comprehensive integration tests for outbox and inbox with testcontainers",
+            "description": "Implement test_outbox.py and test_inbox.py integration test suites using testcontainers[postgres] to validate all database infrastructure components including concurrent behavior and idempotency guarantees",
+            "dependencies": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "details": "Create src/shared_kernel/infra/tests/test_outbox.py with test fixtures using testcontainers.postgres.PostgresContainer to spin up isolated test database. Create alembic migration or raw DDL to set up outbox table schema: CREATE TABLE IF NOT EXISTS {schema}.outbox (event_id UUID PRIMARY KEY, event_type TEXT NOT NULL, aggregate_id UUID NOT NULL, aggregate_type TEXT NOT NULL, occurred_at TIMESTAMP WITH TIME ZONE NOT NULL, relayed_at TIMESTAMP WITH TIME ZONE, payload JSONB NOT NULL, schema_version INT DEFAULT 1). Write tests: (1) test_insert_and_fetch_pending - insert event, verify fetch_pending retrieves it; (2) test_concurrent_fetch_pending_skip_locked - spawn multiple asyncio tasks calling fetch_pending concurrently, verify no event is fetched by multiple workers (FOR UPDATE SKIP LOCKED validation); (3) test_mark_relayed - mark event relayed, verify fetch_pending excludes it. Create src/shared_kernel/infra/tests/test_inbox.py with inbox table DDL: CREATE TABLE IF NOT EXISTS {schema}.inbox (event_id UUID PRIMARY KEY, event_type TEXT NOT NULL, payload JSONB NOT NULL, received_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(), processed_at TIMESTAMP WITH TIME ZONE, retry_count INT DEFAULT 0, next_retry_at TIMESTAMP WITH TIME ZONE, error_message TEXT). Write tests: (1) test_upsert_idempotency - upsert same event_id twice, verify single row; (2) test_is_processed - verify false before mark_processed, true after; (3) test_exponential_backoff - simulate failures, verify next_retry_at follows schedule [5s, 30s, 2m, 10m, 1h]; (4) test_fetch_failed_for_retry - verify only events ready for retry are returned; (5) test_uow_atomic_commit - use UnitOfWork to mutate aggregate and collect events, verify both persist together; (6) test_uow_rollback - verify exception triggers rollback preventing event persistence. Use pytest-asyncio for async test support. Add conftest.py with shared fixtures for database container lifecycle and schema setup.",
+            "status": "pending",
+            "testStrategy": "Run pytest with coverage: verify all tests pass, achieve >80% coverage for db.py, outbox.py, inbox.py, uow.py. Specific validations: (1) testcontainers successfully provisions ephemeral Postgres instances, (2) FOR UPDATE SKIP LOCKED prevents concurrent event fetching, (3) inbox idempotency handles duplicate event_ids gracefully, (4) exponential backoff calculation matches specification exactly, (5) UnitOfWork atomic behavior validated with both commit and rollback scenarios, (6) all SQL queries execute without errors against real Postgres database",
+            "parentId": "undefined"
+          }
+        ],
+        "updatedAt": "2026-03-12T11:56:04.097Z"
+      },
+      {
+        "id": "4",
+        "title": "Redis infrastructure — streams, sessions, and cache",
+        "description": "Implement Redis client wrapper with support for Redis Streams (event bus), session storage, and caching",
+        "details": "1. Create src/shared_kernel/infra/redis.py with async Redis client from redis[asyncio]>=5.0, loaded from REDIS_URL setting. 2. Implement RedisEventPublisher: publish(stream_key: str, event: DomainEvent) -> XADD to Redis stream with event serialized to JSON. 3. Implement RedisEventConsumer: consume(stream_key: str, consumer_group: str, consumer_name: str, block_ms: int) -> XREADGROUP with auto-ack. 4. Implement SessionStore: (a) set(session_id: str, data: dict, ttl: int), (b) get(session_id: str) -> dict | None, (c) delete(session_id: str), (d) refresh_ttl(session_id: str, ttl: int). Use key pattern session:{session_id}. 5. Add test_redis.py using testcontainers[redis] to verify stream pub/sub and session CRUD. 6. Ensure consumer groups are auto-created if missing using XGROUP CREATE.",
+        "testStrategy": "Integration tests with testcontainers: (1) publish event to stream and consume it via XREADGROUP, (2) session set/get/delete/refresh_ttl works correctly, (3) session TTL expires after configured time, (4) consumer group auto-creation succeeds",
+        "priority": "high",
+        "dependencies": [
+          "2"
+        ],
+        "status": "done",
+        "subtasks": [
+          {
+            "id": 1,
+            "title": "Create async Redis client infrastructure module",
+            "description": "Implement src/shared_kernel/infra/redis.py with async Redis client wrapper using redis[asyncio]>=5.0, loaded from REDIS_URL setting with connection pooling and health check support",
+            "dependencies": [],
+            "details": "1. Create src/shared_kernel/infra/redis.py with async Redis client from redis.asyncio import Redis. 2. Implement get_redis_client() factory function that loads REDIS_URL from settings (pydantic-settings). 3. Configure connection pool with appropriate settings (decode_responses=True for string handling, max_connections based on settings). 4. Add ping() method for health checks. 5. Implement graceful connection lifecycle management (aclose() for cleanup). 6. Add error handling for connection failures with appropriate logging. 7. Ensure client is suitable for dependency injection into FastAPI routes via Depends().",
+            "status": "pending",
+            "testStrategy": "Integration test with testcontainers[redis]: (1) verify connection establishment succeeds, (2) ping() returns True when Redis is available, (3) connection pool handles multiple concurrent operations, (4) graceful shutdown closes connections properly",
+            "parentId": "undefined"
+          },
+          {
+            "id": 2,
+            "title": "Implement RedisEventPublisher for domain event publishing to Redis Streams",
+            "description": "Create RedisEventPublisher class with publish() method that serializes DomainEvent objects to JSON and publishes them to Redis Streams using XADD command",
+            "dependencies": [
+              1
+            ],
+            "details": "1. In src/shared_kernel/infra/redis.py, implement RedisEventPublisher class. 2. Add publish(stream_key: str, event: DomainEvent) -> str method that: (a) serializes event to JSON dict with all fields (event_id, event_type, aggregate_id, aggregate_type, occurred_at as ISO string, payload, schema_version), (b) uses XADD to publish to Redis stream with auto-generated ID ('*'), (c) returns the generated message ID. 3. Handle serialization of UUID and datetime types to JSON-compatible formats (str). 4. Add error handling for Redis connection failures and serialization errors. 5. Add OTEL manual span for observability per §10.3.",
+            "status": "pending",
+            "testStrategy": "Integration test with testcontainers[redis]: (1) publish DomainEvent to stream and verify XLEN increases, (2) read back message using XREAD and verify payload matches, (3) UUID v7 event_id serializes correctly, (4) datetime serialization to ISO format works",
+            "parentId": "undefined"
+          },
+          {
+            "id": 3,
+            "title": "Implement RedisEventConsumer with consumer group support and auto-ack",
+            "description": "Create RedisEventConsumer class that consumes events from Redis Streams using XREADGROUP with automatic consumer group creation and message acknowledgment",
+            "dependencies": [
+              1
+            ],
+            "details": "1. In src/shared_kernel/infra/redis.py, implement RedisEventConsumer class. 2. Add consume(stream_key: str, consumer_group: str, consumer_name: str, block_ms: int = 5000, count: int = 10) -> list[DomainEvent] method. 3. Auto-create consumer group if missing: try XGROUP CREATE with MKSTREAM, catch BUSYGROUP error and continue. 4. Use XREADGROUP to read messages: XREADGROUP GROUP {consumer_group} {consumer_name} BLOCK {block_ms} COUNT {count} STREAMS {stream_key} >. 5. Deserialize JSON payload back to DomainEvent instances (parse ISO datetime, parse UUID strings). 6. Auto-acknowledge messages using XACK after successful deserialization. 7. Return list of successfully consumed events. 8. Add error handling for malformed JSON, missing consumer groups, and connection failures.",
+            "status": "pending",
+            "testStrategy": "Integration test with testcontainers[redis]: (1) consumer group auto-creation succeeds and doesn't fail on second call, (2) XREADGROUP consumes published events correctly, (3) messages are auto-acknowledged after consumption, (4) block_ms timeout works when no messages available, (5) deserialization handles UUIDs and datetimes correctly",
+            "parentId": "undefined"
+          },
+          {
+            "id": 4,
+            "title": "Implement SessionStore for server-side session management with Redis",
+            "description": "Create SessionStore class providing CRUD operations for session data storage in Redis with TTL support and session key pattern 'session:{session_id}'",
+            "dependencies": [
+              1
+            ],
+            "details": "1. In src/shared_kernel/infra/redis.py, implement SessionStore class. 2. Implement set(session_id: str, data: dict, ttl: int) -> None: serialize data to JSON and SET to key pattern 'session:{session_id}' with EX ttl (expiration in seconds). 3. Implement get(session_id: str) -> dict | None: GET from 'session:{session_id}', deserialize JSON, return None if key doesn't exist. 4. Implement delete(session_id: str) -> None: DEL key 'session:{session_id}'. 5. Implement refresh_ttl(session_id: str, ttl: int) -> bool: use EXPIRE to update TTL, return True if key exists, False otherwise. 6. Handle JSON serialization/deserialization errors gracefully. 7. Add OTEL manual spans for observability on all operations. 8. Ensure atomic operations where needed.",
+            "status": "pending",
+            "testStrategy": "Integration test with testcontainers[redis]: (1) set() stores session data and retrieves via get(), (2) get() returns None for non-existent session, (3) delete() removes session data, (4) refresh_ttl() extends expiration time, (5) TTL expires session after configured time (test with short TTL like 1-2 seconds), (6) refresh_ttl() returns False for non-existent key",
+            "parentId": "undefined"
+          },
+          {
+            "id": 5,
+            "title": "Add comprehensive integration tests for Redis infrastructure using testcontainers",
+            "description": "Create src/shared_kernel/infra/test_redis.py with integration tests covering all Redis functionality using testcontainers[redis] for real Redis instance",
+            "dependencies": [
+              2,
+              3,
+              4
+            ],
+            "details": "1. Create src/shared_kernel/infra/test_redis.py. 2. Add pytest fixture using testcontainers.redis.RedisContainer to spin up real Redis instance for tests. 3. Test RedisEventPublisher and RedisEventConsumer end-to-end: publish event, consume via XREADGROUP, verify payload integrity. 4. Test SessionStore full lifecycle: set session with TTL, get session, verify data, refresh TTL, delete session, verify deletion. 5. Test session expiration: set session with 1-second TTL, wait 2 seconds, verify get() returns None. 6. Test consumer group auto-creation: verify XGROUP CREATE succeeds on first call and doesn't fail on duplicate. 7. Test error scenarios: malformed JSON deserialization, connection to non-existent Redis (if applicable). 8. Use pytest-asyncio for async test functions. 9. Ensure all tests are isolated and clean up after themselves.",
+            "status": "pending",
+            "testStrategy": "Meta-test verification: (1) all test functions pass with testcontainers Redis, (2) test coverage for redis.py module is >80%, (3) tests run in CI environment successfully, (4) no test pollution between test cases, (5) testcontainer cleanup happens properly",
+            "parentId": "undefined"
+          }
+        ],
+        "updatedAt": "2026-03-12T11:56:41.518Z"
+      },
+      {
+        "id": "5",
+        "title": "Object storage — MinIO/S3 client with OTEL instrumentation",
+        "description": "Implement StorageClient abstraction supporting MinIO (dev) and AWS S3 (prod) with manual OTEL spans per §14",
+        "details": "1. Create src/shared_kernel/infra/storage.py with StorageClient Protocol defining: (a) upload(bucket, key, data, content_type, metadata) -> str (returns pre-signed GET URL), (b) download_url(bucket, key, expires_in) -> str, (c) delete(bucket, key), (d) exists(bucket, key) -> bool. 2. Implement S3StorageClient using aiobotocore: (a) load endpoint_url, access_key, secret_key, region from settings, (b) wrap each method in OTEL manual span with attributes: storage.bucket, storage.key, storage.content_type, storage.bytes. (c) record histogram metric storage.upload.duration. 3. Create bucket auto-creation logic in lifespan startup: for each domain, create {env}-{domain}-{purpose} buckets if they don't exist. 4. Add test_storage.py using testcontainers[minio] to verify upload, download, delete, exists. 5. Ensure pre-signed URLs are valid for expires_in seconds.",
+        "testStrategy": "Integration tests with testcontainers[minio]: (1) upload file and retrieve via pre-signed URL, (2) exists() returns true after upload, (3) delete removes object, (4) OTEL spans are created with correct attributes, (5) histogram metric is recorded",
+        "priority": "medium",
+        "dependencies": [
+          "2"
+        ],
+        "status": "done",
+        "subtasks": [
+          {
+            "id": 1,
+            "title": "Create StorageClient Protocol interface in storage.py",
+            "description": "Define the StorageClient Protocol interface with upload, download_url, delete, and exists method signatures following the specification in §14 of the PRD",
+            "dependencies": [],
+            "details": "Create src/shared_kernel/infra/storage.py with a Protocol class defining the StorageClient interface. Define four async methods: (1) upload(bucket: str, key: str, data: BinaryIO | bytes, content_type: str = 'application/octet-stream', metadata: dict | None = None) -> str that uploads an object and returns a pre-signed GET URL, (2) download_url(bucket: str, key: str, expires_in: int = 3600) -> str that generates a pre-signed GET URL with configurable expiration, (3) delete(bucket: str, key: str) -> None that removes an object, (4) exists(bucket: str, key: str) -> bool that checks if an object exists. Add comprehensive docstrings explaining the contract, expected behavior, and return values. Use typing.Protocol with runtime_checkable decorator for structural subtyping. Follow the same pattern used in other Protocol definitions in the codebase (e.g., UserQueryService in users/contracts/).",
+            "status": "pending",
+            "testStrategy": "Verify: (1) Protocol is importable from shared_kernel.infra.storage, (2) type checker (mypy) validates Protocol methods match specification, (3) docstrings are clear and complete",
+            "parentId": "undefined"
+          },
+          {
+            "id": 2,
+            "title": "Implement S3StorageClient with aiobotocore for MinIO and AWS S3",
+            "description": "Implement the concrete S3StorageClient class using aiobotocore that supports both MinIO (dev) and AWS S3 (prod) based on configuration from settings",
+            "dependencies": [
+              1
+            ],
+            "details": "In src/shared_kernel/infra/storage.py, implement S3StorageClient class that realizes the StorageClient Protocol using aiobotocore. In __init__, load configuration from settings: STORAGE_ENDPOINT_URL (optional, for MinIO), STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY, STORAGE_REGION. Create aiobotocore session with these credentials. Implement upload() method: (1) use put_object() to upload data to bucket/key with ContentType and Metadata, (2) handle both BinaryIO and bytes types for data parameter, (3) after successful upload, generate pre-signed URL using generate_presigned_url('get_object') with default 1-hour expiration, (4) return the pre-signed URL. Implement download_url() method: use generate_presigned_url('get_object') with custom expires_in seconds. Implement delete() method: use delete_object() to remove the object. Implement exists() method: use head_object() with try/except to catch NoSuchKey error, return True if object exists, False otherwise. Add proper error handling for S3 exceptions (NoSuchBucket, NoSuchKey, access denied). Use async context managers for session lifecycle. Support both MinIO (with endpoint_url) and AWS S3 (without endpoint_url) - when STORAGE_ENDPOINT_URL is None, aiobotocore defaults to AWS S3.",
+            "status": "pending",
+            "testStrategy": "Unit tests with mocked aiobotocore: (1) upload() calls put_object with correct parameters, (2) upload() returns valid pre-signed URL format, (3) download_url() generates URL with correct expiration, (4) delete() calls delete_object, (5) exists() returns true for existing objects and false for missing ones, (6) error handling works for common S3 exceptions",
+            "parentId": "undefined"
+          },
+          {
+            "id": 3,
+            "title": "Add OTEL manual instrumentation spans and metrics to all StorageClient methods",
+            "description": "Wrap each S3StorageClient method with OpenTelemetry manual spans and record histogram metrics for storage operations following the OTEL patterns from §10.3 and §14",
+            "dependencies": [
+              2
+            ],
+            "details": "In src/shared_kernel/infra/storage.py S3StorageClient implementation, add OTEL instrumentation: (1) Import opentelemetry tracer and metrics: from opentelemetry import trace, metrics; tracer = trace.get_tracer(__name__); meter = metrics.get_meter(__name__). (2) Create storage.upload.duration histogram metric at module level. (3) Wrap each method (upload, download_url, delete, exists) with tracer.start_as_current_span() context manager using span names: 'storage.upload', 'storage.download_url', 'storage.delete', 'storage.exists'. (4) For each span, set OTEL attributes: storage.bucket (bucket name), storage.key (object key), storage.operation (method name). (5) For upload() span specifically, also set: storage.content_type (content type), storage.bytes (data length in bytes). (6) For upload() method, record histogram metric storage.upload.duration in seconds using time.perf_counter() to measure operation duration, with label {bucket: bucket_name}. (7) Handle span error status: if exception occurs, set span.set_status(StatusCode.ERROR) and span.record_exception(exc) before re-raising. Follow the same pattern as described in the PRD §14 instrumentation section and match the patterns used in other infrastructure components for consistency.",
+            "status": "pending",
+            "testStrategy": "Integration tests: (1) verify OTEL span is created for each method call with correct span name, (2) verify span attributes (storage.bucket, storage.key, storage.content_type, storage.bytes) are set correctly, (3) verify storage.upload.duration histogram metric is recorded with bucket label, (4) verify span error status is set when S3 operation fails, (5) verify span.record_exception() is called on failure",
+            "parentId": "undefined"
+          },
+          {
+            "id": 4,
+            "title": "Implement bucket auto-creation logic in FastAPI lifespan startup",
+            "description": "Create startup logic in the FastAPI application lifespan that auto-creates storage buckets using the naming pattern {env}-{domain}-{purpose} for all domains if they don't already exist",
+            "dependencies": [
+              2
+            ],
+            "details": "Create src/shared_kernel/infra/storage.py function async def ensure_buckets_exist(storage_client: S3StorageClient, domains: list[str], purposes: list[str]) that: (1) loads STORAGE_BUCKET_PREFIX (env) from settings, (2) iterates over domain names (e.g., ['users', 'orders']) and purposes (e.g., ['avatars', 'documents']), (3) constructs bucket names as f'{env}-{domain}-{purpose}' (e.g., 'dev-users-avatars'), (4) checks if bucket exists using aiobotocore head_bucket() wrapped in try/except for NoSuchBucket, (5) creates bucket using create_bucket() if it doesn't exist, (6) logs bucket creation at INFO level using structlog. Handle region-specific bucket creation: for regions outside us-east-1, pass CreateBucketConfiguration={'LocationConstraint': region} to create_bucket(). Add this function to src/main.py FastAPI lifespan context manager: (1) on startup, instantiate S3StorageClient and call ensure_buckets_exist() with list of domains and purposes defined in settings or hardcoded initially (e.g., domains=['users'], purposes=['avatars', 'documents']), (2) await the function to complete before app starts serving requests. Handle errors gracefully: if bucket creation fails due to permissions, log error but don't crash the app (allow degraded mode). Add structured logging with context: domain, purpose, bucket name, action (created/exists).",
+            "status": "pending",
+            "testStrategy": "Integration tests with testcontainers[minio]: (1) verify buckets are created on app startup if they don't exist, (2) verify function is idempotent - running twice doesn't fail or create duplicates, (3) verify correct bucket naming pattern {env}-{domain}-{purpose}, (4) verify buckets are created in correct region for non-us-east-1 regions, (5) verify error handling when bucket creation fails (logs error but doesn't crash app)",
+            "parentId": "undefined"
+          },
+          {
+            "id": 5,
+            "title": "Add comprehensive integration tests using testcontainers[minio]",
+            "description": "Create src/shared_kernel/infra/test_storage.py with comprehensive integration tests using testcontainers to spin up real MinIO instance and verify all StorageClient functionality end-to-end",
+            "dependencies": [
+              3,
+              4
+            ],
+            "details": "Create src/shared_kernel/infra/test_storage.py integration test suite. Use pytest fixture with testcontainers[minio] (from testcontainers.minio import MinioContainer) to spin up ephemeral MinIO container on random port. Configure S3StorageClient to connect to testcontainer MinIO endpoint (container.get_connection_url()) with default credentials. Create test bucket using aiobotocore create_bucket() in fixture setup. Write comprehensive tests: (1) test_upload_and_download_via_presigned_url - upload a test file (bytes), verify upload returns valid pre-signed URL, use httpx to GET the pre-signed URL and verify content matches original; (2) test_exists_returns_true_after_upload - upload object, verify exists() returns True, verify exists() returns False for non-existent object; (3) test_delete_removes_object - upload object, verify exists() returns True, delete object, verify exists() returns False; (4) test_otel_spans_created - use opentelemetry.sdk.trace.export.in_memory_span_exporter.InMemorySpanExporter to capture spans, perform upload/download/delete operations, verify spans are created with correct names ('storage.upload', 'storage.download_url', 'storage.delete') and attributes (storage.bucket, storage.key, storage.content_type, storage.bytes); (5) test_histogram_metric_recorded - use OTEL metrics reader to capture metrics, perform upload, verify storage.upload.duration histogram has recorded data point with correct bucket label; (6) test_presigned_url_expiration - generate download URL with short expires_in (1 second), verify URL is valid immediately, sleep 2 seconds, verify URL is expired (returns 403/404); (7) test_upload_with_metadata - upload with custom metadata dict, verify metadata is stored (use head_object to retrieve and check Metadata); (8) test_error_handling - test exists() for non-existent bucket, verify appropriate exception handling. Use pytest-asyncio for async tests. Ensure all tests clean up (delete test objects) and are isolated. Verify testcontainer cleanup happens properly after tests complete.",
+            "status": "pending",
+            "testStrategy": "Meta-validation: (1) all tests pass with real MinIO container, (2) test coverage for storage.py is >80%, (3) OTEL spans and metrics are correctly validated, (4) pre-signed URL expiration is verified, (5) tests run in CI without flakiness, (6) testcontainer cleanup is reliable",
+            "parentId": "undefined"
+          }
+        ],
+        "updatedAt": "2026-03-12T11:57:20.103Z"
+      },
+      {
+        "id": "6",
+        "title": "Observability stack — OTEL tracing, metrics, structured logging, and crash reporting",
+        "description": "Set up OpenTelemetry SDK with auto-instrumentation, structured logging with request/trace IDs, OTEL-native crash reporting, and Prometheus metrics endpoint per §10",
+        "details": "1. Create src/infrastructure/telemetry/otel.py: (a) initialize OTEL SDK with OTLP exporter to collector (gRPC), (b) auto-instrument FastAPI, SQLAlchemy, Redis, httpx, logging via opentelemetry-instrumentation-* packages, (c) configure trace sampler from settings (always_on dev, parentbased_traceidratio prod). 2. Create src/infrastructure/logging/config.py with structlog processors: (a) merge_contextvars (for request_id), (b) inject_otel_context processor that extracts trace_id + span_id from current span, (c) add_log_level, add_logger_name, TimeStamper(utc=True), (d) JSONRenderer for prod / ConsoleRenderer for dev. 3. Create src/infrastructure/telemetry/crash_reporter.py with CrashReporter.record(exc, extra): (a) get current span, (b) span.record_exception(exc), (c) span.set_status(ERROR), (d) set attributes from extra dict, (e) increment errors.unhandled.total counter with labels. 4. Create src/infrastructure/telemetry/metrics.py with OTEL meters: http.server.request.duration (histogram), events.outbox.pending (gauge), events.published.total (counter), errors.unhandled.total (counter), storage.upload.duration (histogram), session.active (gauge). 5. Create GET /metrics endpoint with opentelemetry-exporter-prometheus. 6. Add FastAPI global exception handler that calls CrashReporter.record() before returning 500. 7. Add test_crash_reporter.py to verify exceptions are recorded as span events.",
+        "testStrategy": "Integration tests: (1) HTTP request creates trace with FastAPI span, (2) SQL query creates child span, (3) log records contain request_id, trace_id, span_id, (4) unhandled exception triggers span.record_exception() and increments counter, (5) /metrics endpoint returns Prometheus text format",
+        "priority": "high",
+        "dependencies": [
+          "3",
+          "4"
+        ],
+        "status": "done",
+        "subtasks": [
+          {
+            "id": 1,
+            "title": "Initialize OpenTelemetry SDK with OTLP exporter and auto-instrumentation",
+            "description": "Create src/infrastructure/telemetry/otel.py with OTEL SDK initialization, OTLP gRPC exporter to collector, and auto-instrumentation for FastAPI, SQLAlchemy, Redis, httpx, and logging using opentelemetry-instrumentation-* packages",
+            "dependencies": [],
+            "details": "Create src/infrastructure/telemetry/otel.py that exports an init_otel() function. This function should: (a) Import and configure the OTEL SDK using TracerProvider from opentelemetry.sdk.trace with Resource attributes (service.name from settings.OTEL_SERVICE_NAME, service.version from settings.OTEL_SERVICE_VERSION, deployment.environment from settings.APP_ENV). (b) Configure OTLPSpanExporter from opentelemetry.exporter.otlp.proto.grpc.trace_exporter with endpoint from settings.OTEL_EXPORTER_OTLP_ENDPOINT. (c) Add BatchSpanProcessor with the OTLP exporter. (d) Configure trace sampler based on settings: use AlwaysOnSampler for development (settings.APP_ENV == 'development'), or ParentBasedTraceIdRatioBased sampler with ratio from settings.OTEL_TRACES_SAMPLER_ARG for production. (e) Set global tracer provider with trace.set_tracer_provider(). (f) Auto-instrument all supported libraries: FastAPIInstrumentor().instrument_app(app), SQLAlchemyInstrumentor().instrument(engine=engine), RedisInstrumentor().instrument(), HttpxInstrumentor().instrument(), LoggingInstrumentor().instrument(). The init function should accept app (FastAPI), engine (AsyncEngine), and return None. Import settings from src/settings.py (Pydantic BaseSettings with OTEL_SERVICE_NAME, OTEL_SERVICE_VERSION, OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_TRACES_SAMPLER, OTEL_TRACES_SAMPLER_ARG, APP_ENV). Call this function from src/main.py after app and engine creation.",
+            "status": "pending",
+            "testStrategy": "Integration test: (1) Start FastAPI app with OTEL initialized, (2) Make HTTP request via TestClient, (3) Verify trace is created with correct service.name and service.version resource attributes, (4) Verify FastAPI span is created for HTTP request, (5) Execute SQL query and verify SQLAlchemy span is created as child of HTTP span, (6) Mock OTLP exporter and verify spans are exported to collector endpoint",
+            "parentId": "undefined"
+          },
+          {
+            "id": 2,
+            "title": "Configure structured logging with request/trace ID injection via structlog",
+            "description": "Create src/infrastructure/logging/config.py with structlog configuration including processors for request_id (from contextvars), OTEL context injection (trace_id + span_id from current span), log level, logger name, timestamp, and JSON/Console rendering",
+            "dependencies": [],
+            "details": "Create src/infrastructure/logging/config.py with init_logging() function. (a) Define inject_otel_context processor function that calls trace.get_current_span() from opentelemetry import trace, extracts span context with span.get_span_context(), and if valid adds trace_id (formatted as 032x hex) and span_id (formatted as 016x hex) to event_dict. (b) Configure structlog.configure() with processor chain: [structlog.contextvars.merge_contextvars (merges request_id bound by middleware), inject_otel_context, structlog.stdlib.add_log_level, structlog.stdlib.add_logger_name, structlog.processors.TimeStamper(fmt='iso', utc=True), structlog.processors.StackInfoRenderer(), structlog.processors.format_exc_info, structlog.processors.JSONRenderer() if settings.LOG_FORMAT=='json' else structlog.dev.ConsoleRenderer()]. (c) Configure structlog.stdlib integration with LoggerFactory=structlog.stdlib.LoggerFactory(), wrapper_class=structlog.stdlib.BoundLogger, cache_logger_on_first_use=True. (d) Configure stdlib logging with handler pointing to stdout, log level from settings.LOG_LEVEL (default INFO). (e) Create src/infrastructure/logging/middleware.py with LoggingContextMiddleware (inherits BaseHTTPMiddleware) that in dispatch method: clears context with structlog.contextvars.clear_contextvars(), binds request_id from asgi_correlation_id.correlation_id.get(), then calls call_next(request). Call init_logging() from src/main.py early in startup sequence before OTEL init.",
+            "status": "pending",
+            "testStrategy": "Integration test: (1) Initialize logging and OTEL, (2) Make HTTP request with X-Request-ID header, (3) Log a message from within request handler, (4) Capture structured log output, (5) Verify log record contains request_id (matching X-Request-ID), trace_id (32 hex chars), span_id (16 hex chars), timestamp (ISO format), level, logger, and event message, (6) Test both JSON and Console renderers",
+            "parentId": "undefined"
+          },
+          {
+            "id": 3,
+            "title": "Implement OTEL-native crash reporter with span exception recording",
+            "description": "Create src/infrastructure/telemetry/crash_reporter.py with CrashReporter.record(exc, extra) that records exceptions as OTEL span events with attributes, sets span status to ERROR, and increments errors.unhandled.total counter metric",
+            "dependencies": [
+              1
+            ],
+            "details": "Create src/infrastructure/telemetry/crash_reporter.py with CrashReporter class. (a) Implement static method record(exc: Exception, extra: dict[str, Any] | None = None) -> None that: gets current span with span = trace.get_current_span(), calls span.record_exception(exc) to record full stack trace as span event, sets span status to ERROR with span.set_status(Status(StatusCode.ERROR, str(exc))), adds attributes from extra dict if provided using span.set_attributes() with flattened key-value pairs prefixed by 'error.', extracts exception_type = type(exc).__name__ and domain from extra.get('domain', 'unknown'). (b) Initialize OTEL meter with meter = metrics.get_meter(__name__), create Counter metric errors_unhandled_total = meter.create_counter('errors.unhandled.total', description='Total unhandled exceptions'). (c) In record method, increment counter with errors_unhandled_total.add(1, {'domain': domain, 'exception_type': exception_type}). (d) Handle case where no active span exists gracefully (check if span context is valid before recording). Import trace from opentelemetry import trace, Status/StatusCode from opentelemetry.trace, metrics from opentelemetry import metrics. Register global FastAPI exception handler in src/main.py that catches all exceptions, calls CrashReporter.record(exc, extra={'domain': 'api', 'path': request.url.path, 'method': request.method}), then returns JSONResponse with status 500.",
+            "status": "pending",
+            "testStrategy": "Unit test test_crash_reporter.py: (1) Create mock tracer with mock span, (2) Trigger exception and call CrashReporter.record(exc, extra={'domain': 'users'}), (3) Verify span.record_exception() was called with exception, (4) Verify span.set_status() was called with ERROR status, (5) Verify span.set_attributes() was called with extra dict flattened with 'error.' prefix, (6) Verify errors.unhandled.total counter was incremented with correct labels (domain='users', exception_type). Integration test: raise exception in FastAPI endpoint, verify span event recorded and counter incremented.",
+            "parentId": "undefined"
+          },
+          {
+            "id": 4,
+            "title": "Define and register OpenTelemetry metrics instruments",
+            "description": "Create src/infrastructure/telemetry/metrics.py defining all OTEL metric instruments: http.server.request.duration histogram, events.outbox.pending gauge, events.published.total counter, errors.unhandled.total counter, storage.upload.duration histogram, session.active gauge",
+            "dependencies": [
+              1
+            ],
+            "details": "Create src/infrastructure/telemetry/metrics.py. (a) Import metrics from opentelemetry import metrics, get global meter with meter = metrics.get_meter('app.metrics', version=settings.APP_VERSION). (b) Define metric instruments as module-level variables: http_request_duration = meter.create_histogram('http.server.request.duration', unit='s', description='HTTP request duration') with labels [method, route, status_code]; events_outbox_pending = meter.create_observable_gauge('events.outbox.pending', callbacks=[get_outbox_pending_callback], unit='events', description='Pending events in outbox') with label [domain]; events_published_total = meter.create_counter('events.published.total', description='Total published events') with labels [domain, event_type]; errors_unhandled_total = meter.create_counter('errors.unhandled.total', description='Total unhandled exceptions') with labels [domain, exception_type]; storage_upload_duration = meter.create_histogram('storage.upload.duration', unit='s', description='Object storage upload duration') with label [bucket]; session_active = meter.create_observable_gauge('session.active', callbacks=[get_active_sessions_callback], unit='sessions', description='Active sessions'). (c) Define callback functions get_outbox_pending_callback(options) and get_active_sessions_callback(options) that return ObservableGauge measurements (for now return placeholder values or query Redis/DB). (d) Export all metric instruments so other modules can import and use them (e.g., from src.infrastructure.telemetry.metrics import http_request_duration). (e) Create middleware to record http_request_duration: instrument HTTP requests by adding timing around call_next and recording with http_request_duration.record(duration, {'method': request.method, 'route': request.url.path, 'status_code': response.status_code}).",
+            "status": "pending",
+            "testStrategy": "Integration test: (1) Import metric instruments from metrics.py, (2) Record values programmatically (e.g., http_request_duration.record(0.5, {'method': 'GET', 'route': '/health', 'status_code': 200}), events_published_total.add(1, {'domain': 'users', 'event_type': 'UserRegistered'})), (3) Query metric reader to verify values were recorded with correct labels, (4) Test observable gauges by verifying callback functions are invoked, (5) Make HTTP request and verify http_request_duration histogram is recorded with method/route/status_code labels",
+            "parentId": "undefined"
+          },
+          {
+            "id": 5,
+            "title": "Expose Prometheus metrics endpoint at GET /metrics",
+            "description": "Create GET /metrics endpoint using opentelemetry-exporter-prometheus to expose metrics in Prometheus text format, and add global FastAPI exception handler that calls CrashReporter.record() before returning 500",
+            "dependencies": [
+              3,
+              4
+            ],
+            "details": "Create GET /metrics endpoint in src/main.py or src/infrastructure/telemetry/metrics.py. (a) Import PrometheusMetricReader from opentelemetry.exporter.prometheus and MeterProvider from opentelemetry.sdk.metrics. (b) Initialize PrometheusMetricReader in init_otel() or init_metrics() function: reader = PrometheusMetricReader(), provider = MeterProvider(metric_readers=[reader], resource=resource), metrics.set_meter_provider(provider). (c) Create FastAPI route @app.get('/metrics') async def metrics_endpoint() -> Response that calls reader to get latest metrics and returns Response(content=metrics_text, media_type='text/plain; version=0.0.4'). The PrometheusMetricReader automatically handles collecting from all registered instruments and formatting as Prometheus text. (d) Register global exception handler in src/main.py: @app.exception_handler(Exception) async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse that calls CrashReporter.record(exc, extra={'domain': 'api', 'path': str(request.url.path), 'method': request.method}), logs error with logger.exception('Unhandled exception', exc_info=exc), then returns JSONResponse(status_code=500, content={'detail': 'Internal server error', 'request_id': correlation_id.get()}). Ensure exception handler is registered for all exception types. (e) Add health check endpoint GET /health that returns 200 OK for basic service availability testing.",
+            "status": "pending",
+            "testStrategy": "Integration test: (1) Start FastAPI app with metrics initialized, (2) Make request to GET /metrics endpoint, (3) Verify response has content-type 'text/plain' and status 200, (4) Parse response body and verify Prometheus text format with expected metrics (http_server_request_duration, events_published_total, errors_unhandled_total), (5) Verify metric values match recorded values, (6) Test exception handler by triggering unhandled exception in test endpoint, (7) Verify CrashReporter.record() was called, (8) Verify response has status 500 with request_id in body, (9) Verify errors.unhandled.total counter was incremented and appears in /metrics",
+            "parentId": "undefined"
+          }
+        ],
+        "updatedAt": "2026-03-12T11:58:19.209Z"
+      },
+      {
+        "id": "7",
+        "title": "Gateway middleware — request ID generation, security headers, CORS, and validation error handling",
+        "description": "Implement outermost middleware layer for request ID, OTEL context injection, security headers, and structured 422 validation errors per §10.1, §11, §12",
+        "details": "1. Create src/infrastructure/gateway/request_id.py: register CorrelationIdMiddleware from asgi-correlation-id as the outermost middleware to generate X-Request-ID (UUID4), store in ContextVar, and append to response headers. 2. Create src/infrastructure/gateway/security_headers.py: use secure library to add HSTS, X-Content-Type-Options, X-Frame-Options, CSP, Referrer-Policy, Permissions-Policy headers. 3. Register CORSMiddleware with strict allow-list from ALLOWED_ORIGINS setting. 4. Create src/infrastructure/logging/middleware.py LoggingContextMiddleware: bind request_id from correlation_id.get() into structlog contextvars. 5. Create src/infrastructure/gateway/validation_handler.py: FastAPI exception handler for RequestValidationError that: (a) converts Pydantic loc tuples to dot-notation paths (strip 'body', use [n] for list indices), (b) maps Pydantic error types to stable i18n keys (e.g., value_error.email -> validation.email.invalid), (c) returns 422 with {error: {code: 'VALIDATION_ERROR', message: '...', fields: {path: key}}}, (d) if X-Localise-Errors header is true, add parallel messages map with translated strings. 6. Add middleware registration order in src/main.py per §10.1. 7. Add test_request_id.py and test_validation_handler.py.",
+        "testStrategy": "Integration tests: (1) request without X-Request-ID generates one and returns it in response header, (2) security headers are present in all responses, (3) CORS blocks non-allowed origins, (4) Pydantic validation error returns 422 with correct field paths and stable error keys, (5) request_id is present in all log records",
+        "priority": "high",
+        "dependencies": [
+          "6"
+        ],
+        "status": "done",
+        "subtasks": [
+          {
+            "id": 1,
+            "title": "Implement request ID middleware and OTEL context injection",
+            "description": "Create src/infrastructure/gateway/request_id.py to register CorrelationIdMiddleware as the outermost middleware, generating X-Request-ID (UUID4), storing in ContextVar, and appending to response headers. Create LoggingContextMiddleware in src/infrastructure/logging/middleware.py to bind request_id from correlation_id.get() into structlog contextvars.",
+            "dependencies": [],
+            "details": "Install asgi-correlation-id package. Create request_id.py that exports a configured CorrelationIdMiddleware instance with uuid_type=UUID4. Create LoggingContextMiddleware that uses structlog.contextvars.bind_contextvars(request_id=correlation_id.get()) to inject the request ID into all log records. Both middlewares should be async-compatible and follow FastAPI BaseHTTPMiddleware pattern. Add corresponding test_request_id.py with integration tests verifying: (1) requests without X-Request-ID generate a new UUID4 ID, (2) generated ID appears in response headers, (3) request_id is available in context throughout request lifecycle, (4) structlog records contain the request_id field.",
+            "status": "pending",
+            "testStrategy": "Integration test using TestClient: (1) send request without X-Request-ID header, verify response contains X-Request-ID header with valid UUID4 format, (2) verify correlation_id.get() returns the same value within request context, (3) verify structlog output includes request_id field matching the response header value",
+            "parentId": "undefined"
+          },
+          {
+            "id": 2,
+            "title": "Implement security headers middleware",
+            "description": "Create src/infrastructure/gateway/security_headers.py using the secure library to add HSTS, X-Content-Type-Options, X-Frame-Options, CSP, Referrer-Policy, and Permissions-Policy headers to all responses per §11.",
+            "dependencies": [],
+            "details": "Install secure package. Create SecurityHeadersMiddleware that uses the secure library's Secure() helper to configure and apply headers: Strict-Transport-Security (max-age=63072000; includeSubDomains), X-Content-Type-Options (nosniff), X-Frame-Options (DENY), Content-Security-Policy (default-src 'none'; frame-ancestors 'none'), Referrer-Policy (strict-origin-when-cross-origin), Permissions-Policy (geolocation=(), microphone=()). The middleware should extend BaseHTTPMiddleware and add all headers to every response. Add test to verify all expected headers are present with correct values in response.",
+            "status": "pending",
+            "testStrategy": "Integration test: make request to any endpoint, verify response contains all expected security headers with exact values specified in PRD §11. Test multiple endpoints to ensure headers are consistently applied across all routes.",
+            "parentId": "undefined"
+          },
+          {
+            "id": 3,
+            "title": "Configure CORS middleware with strict allow-list",
+            "description": "Register FastAPI's CORSMiddleware with strict allow-list from ALLOWED_ORIGINS setting, supporting credentials and proper preflight handling.",
+            "dependencies": [
+              1
+            ],
+            "details": "Add ALLOWED_ORIGINS to src/settings.py as a list field that splits comma-separated origin URLs from environment variable. Configure CORSMiddleware in main.py with: allow_origins=settings.ALLOWED_ORIGINS, allow_credentials=True, allow_methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], allow_headers=['*'], expose_headers=['X-Request-ID']. Position CORS middleware after security headers per §10.1 middleware ordering. Create test verifying CORS headers are present for allowed origins and blocked for non-allowed origins.",
+            "status": "pending",
+            "testStrategy": "Integration tests: (1) OPTIONS preflight request from allowed origin returns proper CORS headers, (2) request from non-allowed origin is blocked (no Access-Control-Allow-Origin header), (3) X-Request-ID header is exposed in Access-Control-Expose-Headers, (4) credentials flag is set correctly",
+            "parentId": "undefined"
+          },
+          {
+            "id": 4,
+            "title": "Implement structured 422 validation error handler",
+            "description": "Create src/infrastructure/gateway/validation_handler.py with FastAPI exception handler for RequestValidationError that converts Pydantic errors to structured 422 responses with stable i18n error keys and dot-notation field paths per §12.",
+            "dependencies": [],
+            "details": "Create validation_handler.py implementing: (a) pydantic_loc_to_path(loc: tuple) -> str function that converts Pydantic location tuples to dot-notation paths (strip 'body', use [n] for list indices like items[0].quantity), (b) PYDANTIC_TYPE_TO_KEY mapping dictionary converting Pydantic error types to stable i18n keys (value_error.email -> validation.email.invalid, value_error.missing -> validation.required, etc.), (c) validation_exception_handler that catches RequestValidationError, converts all errors to {field_path: error_key} format, returns ORJSONResponse with 422 status and structure: {error: {code: 'VALIDATION_ERROR', message: 'Request validation failed', fields: {...}}, meta: {request_id, timestamp, locale}}. (d) Optional: if X-Localise-Errors header is true, add parallel messages map with translated strings using i18n translator. Register handler with @app.exception_handler(RequestValidationError) decorator.",
+            "status": "pending",
+            "testStrategy": "Create test_validation_handler.py with integration tests: (1) POST request with invalid email field returns 422 with fields.email='validation.email.invalid', (2) nested object validation error uses dot notation like address.postal_code, (3) array validation uses bracket notation like items[0].quantity, (4) body prefix is stripped from field paths, (5) response includes proper meta fields (request_id, timestamp), (6) X-Localise-Errors header triggers translated messages in response",
+            "parentId": "undefined"
+          },
+          {
+            "id": 5,
+            "title": "Register middleware stack in main.py with correct ordering",
+            "description": "Create src/main.py with FastAPI app initialization and register all middleware in the correct order per §10.1: CorrelationIdMiddleware (outermost), OTEL, LoggingContext, Security Headers, CORS (innermost), and register validation error handler.",
+            "dependencies": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "details": "Create src/main.py with FastAPI() app instance. Register middlewares in specified order using app.add_middleware() calls: (1) CorrelationIdMiddleware - generates request_id, (2) Placeholder for OTELTracingMiddleware (will be implemented in separate task), (3) LoggingContextMiddleware - binds request_id to structlog, (4) Placeholder for SessionAuthMiddleware (task 9), (5) Placeholder for LocaleMiddleware (separate i18n task), (6) SecurityHeadersMiddleware - adds security headers, (7) CORSMiddleware with ALLOWED_ORIGINS config. Register validation_exception_handler for RequestValidationError. Add basic health check endpoints: GET /health/live (returns 200), GET /health/ready (placeholder). Include docstrings explaining middleware order rationale. Create integration test verifying correct middleware execution order by checking: request_id is generated first, security headers present, CORS applied, validation errors formatted correctly.",
+            "status": "pending",
+            "testStrategy": "Integration test: (1) verify middleware execution order by making request and checking all headers are present (X-Request-ID, security headers, CORS), (2) test /health/live returns 200, (3) test validation error returns properly formatted 422 response with request_id in meta, (4) verify request_id in response header matches request_id in error response meta field",
+            "parentId": "undefined"
+          }
+        ],
+        "updatedAt": "2026-03-12T11:59:21.314Z"
+      },
+      {
+        "id": "8",
+        "title": "Internationalization (i18n) — Babel setup, locale detection, and message translation",
+        "description": "Set up Babel message catalogues, locale detection middleware, and translation helpers for API errors and validation messages per §13",
+        "details": "1. Create src/shared_kernel/i18n/translator.py with: (a) load_translations(locale) using stdlib gettext to load .mo files from locales/{locale}/LC_MESSAGES/messages.mo, (b) get_translator(locale) -> Callable that wraps gettext, (c) gettext(key) convenience function using request.state.locale. 2. Create src/shared_kernel/i18n/middleware.py LocaleMiddleware: resolve locale per request from (a) ?lang= query param, (b) session.locale if authenticated, (c) Accept-Language header (first supported), (d) DEFAULT_LOCALE setting. Store in request.state.locale. 3. Create babel.cfg with extraction rules for Python files. 4. Create src/shared_kernel/i18n/locales/{en,zh-Hans,zh-Hant}/LC_MESSAGES/messages.po with initial error keys: errors.user.not_found, errors.user.email_taken, errors.auth.invalid_credentials, errors.auth.session_expired, validation.email.invalid, validation.required, validation.string.max_length, validation.integer.min. 5. Run pybabel extract, init, compile to generate .mo files. 6. Update validation_handler.py to resolve error keys via get_translator() if X-Localise-Errors header is present. 7. Add test_translator.py and test_middleware.py.",
+        "testStrategy": "Unit tests: (1) get_translator('zh-Hans') returns Chinese translations, (2) LocaleMiddleware resolves locale from query param > session > Accept-Language > default, (3) validation error with X-Localise-Errors: true returns translated messages, (4) gettext() raises error for missing key in dev mode",
+        "priority": "medium",
+        "dependencies": [
+          "7"
+        ],
+        "status": "done",
+        "subtasks": [
+          {
+            "id": 1,
+            "title": "Create translator.py module with gettext-based translation loading and helpers",
+            "description": "Implement the core translation infrastructure in src/shared_kernel/i18n/translator.py with functions for loading .mo files, creating translator callables, and a convenience gettext function that uses request-scoped locale",
+            "dependencies": [],
+            "details": "Create src/shared_kernel/i18n/translator.py with three main functions: (1) load_translations(locale: str) -> gettext.GNUTranslations - uses Python's stdlib gettext module to load compiled .mo files from src/shared_kernel/i18n/locales/{locale}/LC_MESSAGES/messages.mo, returns a GNUTranslations object, handles fallback to default locale ('en') if translation file not found; (2) get_translator(locale: str) -> Callable[[str], str] - wraps the GNUTranslations object from load_translations() and returns a function that accepts a message key and returns the translated string; (3) gettext(key: str) -> str - convenience function that reads locale from request.state.locale (via contextvars) and calls the appropriate translator. Use a module-level cache (dict) to store loaded translations per locale to avoid repeated file I/O. Add type hints and docstrings. Handle FileNotFoundError gracefully by falling back to the key itself in development, raising an error in production.",
+            "status": "pending",
+            "testStrategy": "Unit tests in test_translator.py: (1) load_translations('en') successfully loads English .mo file, (2) load_translations('nonexistent') falls back to default locale, (3) get_translator('zh-Hans') returns callable that translates keys to Chinese, (4) gettext() reads from request.state.locale context, (5) Translation cache avoids redundant file loads",
+            "parentId": "undefined"
+          },
+          {
+            "id": 2,
+            "title": "Create LocaleMiddleware for request-based locale detection and resolution",
+            "description": "Implement ASGI middleware in src/shared_kernel/i18n/middleware.py that resolves the user's locale from multiple sources (query param, session, Accept-Language header, default) and stores it in request.state.locale for use by translation functions",
+            "dependencies": [],
+            "details": "Create src/shared_kernel/i18n/middleware.py with LocaleMiddleware class inheriting from starlette.middleware.base.BaseHTTPMiddleware. Implement async dispatch() method that resolves locale in priority order: (1) Check for 'lang' query parameter (e.g., ?lang=zh-Hans), (2) Check session.locale if user is authenticated (from request.state.session), (3) Parse Accept-Language header and select first supported locale from the list (use simple parser or werkzeug.http.parse_accept_header), (4) Fall back to DEFAULT_LOCALE from settings (default 'en'). Validate resolved locale against ALLOWED_LOCALES setting (list of supported locales: en, zh-Hans, zh-Hant). Store final locale in request.state.locale. Add logging at DEBUG level to show locale resolution source. Create co-located test_middleware.py to verify the priority chain works correctly.",
+            "status": "pending",
+            "testStrategy": "Unit tests in test_middleware.py: (1) Query param ?lang=zh-Hans takes highest priority, (2) Session locale is used when query param absent, (3) Accept-Language header (e.g., 'zh-Hans,en;q=0.9') selects first supported locale, (4) Falls back to DEFAULT_LOCALE when all sources absent, (5) Invalid locale in query param falls through to next priority level",
+            "parentId": "undefined"
+          },
+          {
+            "id": 3,
+            "title": "Create babel.cfg extraction config and initialize .po files for all supported locales",
+            "description": "Create Babel configuration file and initialize message catalogs (.po files) for English, Simplified Chinese, and Traditional Chinese with all initial error and validation message keys from the PRD",
+            "dependencies": [],
+            "details": "Create babel.cfg in project root with extraction rules: [python: src/**.py] to extract translatable strings from all Python files in src/. Create directory structure src/shared_kernel/i18n/locales/{en,zh-Hans,zh-Hant}/LC_MESSAGES/. For each locale, create messages.po file with initial message keys from §13 of PRD: errors.user.not_found, errors.user.email_taken, errors.auth.invalid_credentials, errors.auth.session_expired, validation.email.invalid, validation.required, validation.string.max_length, validation.integer.min. For English (en/LC_MESSAGES/messages.po), add msgid/msgstr pairs with English messages (e.g., msgid 'errors.user.not_found' / msgstr 'User not found'). For Chinese locales (zh-Hans and zh-Hant), add translated msgstr values (e.g., msgstr '用户不存在' for simplified Chinese). Include proper .po file headers with charset=UTF-8, content-type, and language metadata. These files will be manually created initially, then later managed via pybabel commands.",
+            "status": "pending",
+            "testStrategy": "Verification tests: (1) babel.cfg exists and contains correct extraction rules for Python files, (2) All three locale directories exist with correct structure (en, zh-Hans, zh-Hant), (3) Each messages.po file contains all 8 initial message keys, (4) English .po has English translations, (5) Chinese .po files have appropriate Chinese translations",
+            "parentId": "undefined"
+          },
+          {
+            "id": 4,
+            "title": "Compile .po files to .mo binaries and integrate into validation_handler.py",
+            "description": "Run pybabel commands to compile message catalogs from .po to .mo format, and update the validation error handler in src/infrastructure/gateway/validation_handler.py to use i18n translations when X-Localise-Errors header is present",
+            "dependencies": [
+              1,
+              3
+            ],
+            "details": "First, run pybabel compile command to generate .mo files from the .po sources: `pybabel compile -d src/shared_kernel/i18n/locales`. This creates messages.mo files in each locale's LC_MESSAGES directory. These compiled .mo files are what gettext loads at runtime. Second, update src/infrastructure/gateway/validation_handler.py (which already implements RequestValidationError handling per task 7) to support optional translation of error keys: Check for 'X-Localise-Errors' header in the request. If present and set to 'true', call get_translator(request.state.locale) to get a translation function, then iterate through the 'fields' dict in the error response and create a parallel 'messages' dict that maps each field path to the human-readable translated message (translate the error key values like 'validation.email.invalid'). Include both 'fields' (stable keys) and 'messages' (translated) in the response when header is present. If header is absent, only return 'fields' with stable keys.",
+            "status": "pending",
+            "testStrategy": "Integration tests: (1) Run pybabel compile and verify .mo files are created in all three locale directories, (2) validation_handler.py with X-Localise-Errors: true header returns both 'fields' with keys and 'messages' with translated strings, (3) Translation matches request.state.locale (test with multiple locales), (4) Without X-Localise-Errors header, response only contains 'fields' with keys, (5) Test with actual validation error (invalid email) returns correct translated message",
+            "parentId": "undefined"
+          },
+          {
+            "id": 5,
+            "title": "Add comprehensive tests for translator and middleware modules",
+            "description": "Create complete test suites for test_translator.py and test_middleware.py covering all translation and locale detection scenarios including edge cases, error handling, and integration between components",
+            "dependencies": [
+              1,
+              2,
+              4
+            ],
+            "details": "Create test_translator.py in src/shared_kernel/i18n/ with test cases: (1) test_load_translations_en() - verifies English translations load correctly, (2) test_load_translations_zh_hans() - verifies Simplified Chinese loads, (3) test_load_translations_fallback() - tests fallback to 'en' when locale not found, (4) test_get_translator_returns_callable() - ensures get_translator returns a function, (5) test_translator_translates_keys() - verifies actual translation of error keys, (6) test_translator_caching() - ensures translations are cached and not reloaded, (7) test_gettext_uses_request_locale() - uses request context to verify gettext reads from request.state.locale, (8) test_missing_key_handling() - tests behavior when translation key doesn't exist. Create test_middleware.py in src/shared_kernel/i18n/ with test cases: (1) test_query_param_priority() - ?lang= overrides all other sources, (2) test_session_locale_used() - session.locale used when query param absent, (3) test_accept_language_parsing() - parses Accept-Language header correctly, (4) test_default_locale_fallback() - uses DEFAULT_LOCALE when all sources absent, (5) test_invalid_locale_skipped() - invalid locales are rejected, (6) test_allowed_locales_validation() - only ALLOWED_LOCALES are accepted, (7) test_request_state_populated() - verifies request.state.locale is set correctly. Use pytest fixtures for request setup and mock settings.",
+            "status": "pending",
+            "testStrategy": "All tests in test_translator.py and test_middleware.py must pass. Achieve >80% code coverage for both translator.py and middleware.py modules. Tests should use pytest fixtures for: (1) compiled .mo files (or mock gettext.GNUTranslations), (2) mock Request objects with various headers/query params, (3) mock settings with DEFAULT_LOCALE and ALLOWED_LOCALES. Run with pytest -v to verify all test cases pass.",
+            "parentId": "undefined"
+          }
+        ],
+        "updatedAt": "2026-03-12T12:00:47.790Z"
+      },
+      {
+        "id": "9",
+        "title": "Authentication and session management — session-cookie auth with Redis-backed sessions, CSRF protection",
+        "description": "Implement session-cookie authentication using Redis for server-side sessions, HMAC-signed cookies, and double-submit CSRF protection per §11",
+        "details": "1. Create src/infrastructure/auth/session.py with SessionData frozen dataclass (user_id, email, roles, locale, ip, ua, created_at, last_seen_at). 2. Create SessionManager: (a) create_session(user_id, email, roles, request) -> generates UUID4 session_id, stores in Redis session:{id} with TTL, returns signed cookie value using itsdangerous.TimestampSigner, (b) load_session(signed_cookie) -> verifies signature, fetches from Redis, returns SessionData or None, (c) destroy_session(session_id) -> deletes from Redis, (d) refresh_session(session_id, ttl) -> slides TTL. 3. Create SessionAuthMiddleware: (a) reads session_id cookie, (b) calls SessionManager.load_session(), (c) binds to request.state.session (None if unauthenticated), (d) refreshes TTL on every request. 4. Create CSRF middleware: (a) on login set readable csrf_token cookie (same random value), (b) on state-mutating methods (POST/PUT/PATCH/DELETE) validate X-CSRF-Token header == csrf_token cookie. 5. Create src/infrastructure/auth/password.py with bcrypt hash/verify using passlib. 6. Create src/infrastructure/auth/dependencies.py with require_auth() and require_role(role) FastAPI dependencies. 7. Add test_session.py and test_password.py.",
+        "testStrategy": "Integration tests with testcontainers[redis]: (1) create_session stores in Redis and returns signed cookie, (2) load_session verifies signature and fetches data, (3) expired session returns None, (4) CSRF validation blocks requests with mismatched token, (5) require_auth() raises 401 if unauthenticated, (6) require_role() raises 403 if role missing, (7) bcrypt verify succeeds for correct password",
+        "priority": "high",
+        "dependencies": [
+          "4",
+          "7"
+        ],
+        "status": "done",
+        "subtasks": [
+          {
+            "id": 1,
+            "title": "Implement SessionData model and SessionManager class with Redis backend",
+            "description": "Create the core session management infrastructure including SessionData frozen dataclass and SessionManager class with methods for creating, loading, destroying, and refreshing sessions using Redis and itsdangerous for cookie signing",
+            "dependencies": [],
+            "details": "1. Create src/infrastructure/auth/session.py file. 2. Define SessionData as a frozen dataclass with fields: user_id (UUID), email (str), roles (list[str]), locale (str), ip (str), ua (str), created_at (datetime), last_seen_at (datetime). 3. Implement SessionManager class with: (a) __init__ to accept Redis client and secret key from settings, (b) create_session(user_id, email, roles, request) method that generates UUID4 session_id, serializes SessionData to JSON, stores in Redis at key 'session:{session_id}' with TTL from settings, signs the session_id using itsdangerous.TimestampSigner, and returns the signed cookie value, (c) load_session(signed_cookie) method that verifies signature using TimestampSigner, fetches JSON from Redis, deserializes to SessionData, returns SessionData or None if invalid/expired, (d) destroy_session(session_id) method that deletes the key from Redis, (e) refresh_session(session_id, ttl) method that uses Redis EXPIRE command to slide the TTL window. 4. Extract client IP from request.client.host and user agent from request.headers.get('user-agent'). 5. Handle all Redis connection errors gracefully and log appropriately.",
+            "status": "pending",
+            "testStrategy": "Unit tests: (1) SessionData instantiation with all required fields, (2) create_session generates UUID4 and returns signed string. Integration tests with testcontainers[redis]: (3) create_session stores data in Redis with correct TTL, (4) load_session retrieves and deserializes SessionData correctly, (5) load_session returns None for invalid signature, (6) load_session returns None for expired/missing session, (7) destroy_session removes key from Redis, (8) refresh_session updates TTL correctly",
+            "parentId": "undefined"
+          },
+          {
+            "id": 2,
+            "title": "Create SessionAuthMiddleware for session cookie validation and lifecycle management",
+            "description": "Implement ASGI middleware that intercepts requests, validates session cookies, loads session data from Redis, binds it to request.state, and refreshes session TTL on each authenticated request",
+            "dependencies": [
+              1
+            ],
+            "details": "1. In src/infrastructure/auth/session.py, create SessionAuthMiddleware class implementing ASGI middleware pattern. 2. In __init__, accept SessionManager instance and session cookie name from settings (SESSION_COOKIE_NAME). 3. In __call__(self, scope, receive, send): (a) check if scope['type'] == 'http', (b) extract session cookie from scope['headers'] using cookie name, (c) if cookie exists, call SessionManager.load_session(cookie_value), (d) bind result to scope['state']['session'] (None if unauthenticated or invalid), (e) if session is valid, call SessionManager.refresh_session() to slide TTL, (f) pass request through to next middleware/handler. 4. Ensure middleware is added early in the FastAPI middleware stack (after request ID generation but before route handlers). 5. Handle cases where cookie is missing, malformed, or Redis is unavailable - fail open with session=None and log warnings.",
+            "status": "pending",
+            "testStrategy": "Integration tests: (1) request with valid session cookie populates request.state.session with SessionData, (2) request without cookie sets request.state.session to None, (3) request with invalid signature sets session to None and logs warning, (4) request with expired session sets session to None, (5) authenticated request refreshes Redis TTL, (6) middleware continues processing even if Redis is unavailable (graceful degradation)",
+            "parentId": "undefined"
+          },
+          {
+            "id": 3,
+            "title": "Implement CSRF protection middleware with double-submit cookie validation",
+            "description": "Create middleware that validates CSRF tokens for state-mutating HTTP methods (POST, PUT, PATCH, DELETE) using the double-submit cookie pattern with separate readable csrf_token cookie and X-CSRF-Token header",
+            "dependencies": [
+              2
+            ],
+            "details": "1. In src/infrastructure/auth/session.py (or separate csrf.py), create CSRFMiddleware class. 2. In __init__, accept csrf_enabled flag from settings (CSRF_ENABLED). 3. Implement generate_csrf_token() static method that returns a secure random token (secrets.token_urlsafe(32)). 4. In __call__(self, scope, receive, send): (a) check if CSRF is enabled and request method in ['POST', 'PUT', 'PATCH', 'DELETE'], (b) extract csrf_token from cookies (readable, non-HttpOnly cookie), (c) extract X-CSRF-Token from request headers, (d) if either is missing or they don't match, return 403 response with error message, (e) otherwise pass through to next handler. 5. Modify SessionManager.create_session() to also generate and return a CSRF token that the login endpoint can set as a readable cookie. 6. Ensure CSRF cookie has properties: SameSite=Lax, Secure (in prod), Path=/, no HttpOnly flag so JS can read it. 7. Add exemption logic for safe methods (GET, HEAD, OPTIONS) and health check endpoints.",
+            "status": "pending",
+            "testStrategy": "Integration tests: (1) POST request with matching CSRF cookie and header succeeds, (2) POST request without CSRF header returns 403, (3) POST request with mismatched CSRF token returns 403, (4) GET request passes through without CSRF validation, (5) POST to /health endpoints bypasses CSRF check, (6) CSRF disabled via settings allows all requests through, (7) csrf_token cookie is readable (not HttpOnly)",
+            "parentId": "undefined"
+          },
+          {
+            "id": 4,
+            "title": "Create password hashing utilities and FastAPI authentication dependencies",
+            "description": "Implement password hashing/verification using bcrypt via passlib, and create FastAPI dependency functions for requiring authentication and role-based authorization",
+            "dependencies": [
+              1
+            ],
+            "details": "1. Create src/infrastructure/auth/password.py file. 2. Use passlib.context.CryptContext with bcrypt scheme (schemes=['bcrypt'], deprecated='auto'). 3. Implement hash_password(plain_password: str) -> str function that returns bcrypt hash. 4. Implement verify_password(plain_password: str, hashed_password: str) -> bool function that compares using bcrypt. 5. Create src/infrastructure/auth/dependencies.py file. 6. Implement async require_auth(request: Request) -> SessionData dependency function: (a) retrieve request.state.session, (b) if None, raise HTTPException(status_code=401, detail='Authentication required'), (c) return SessionData. 7. Implement require_role(role: str) -> Callable dependency factory: (a) returns an async inner function that depends on require_auth(), (b) checks if role in session.roles, (c) if not, raise HTTPException(status_code=403, detail='Insufficient permissions'), (d) return session. 8. Import and use these dependencies in route handlers with Depends().",
+            "status": "pending",
+            "testStrategy": "Unit tests: (1) hash_password produces valid bcrypt hash, (2) verify_password returns True for correct password, (3) verify_password returns False for incorrect password. Integration tests: (4) require_auth() raises 401 when request.state.session is None, (5) require_auth() returns SessionData when authenticated, (6) require_role('admin') raises 403 when user lacks role, (7) require_role('admin') succeeds when user has role",
+            "parentId": "undefined"
+          },
+          {
+            "id": 5,
+            "title": "Write comprehensive integration tests for session and CSRF flows",
+            "description": "Create test files with integration tests covering the complete authentication lifecycle including session creation, validation, expiration, CSRF protection, and password hashing using testcontainers for Redis",
+            "dependencies": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "details": "1. Create tests/infrastructure/auth/test_session.py file. 2. Use pytest with testcontainers[redis] to spin up Redis container for integration tests. 3. Write tests for SessionManager: (a) test_create_session_stores_in_redis_with_ttl verifies Redis key exists with correct data and TTL, (b) test_load_session_returns_session_data verifies deserialization and retrieval, (c) test_load_session_returns_none_for_invalid_signature, (d) test_load_session_returns_none_for_expired_session using time manipulation or short TTL, (e) test_destroy_session_deletes_from_redis, (f) test_refresh_session_extends_ttl. 4. Write tests for SessionAuthMiddleware: (a) test_middleware_populates_session_state_with_valid_cookie using httpx AsyncClient, (b) test_middleware_sets_none_for_missing_cookie, (c) test_middleware_refreshes_ttl_on_request. 5. Write tests for CSRFMiddleware: (a) test_csrf_blocks_post_without_header, (b) test_csrf_blocks_post_with_mismatched_token, (c) test_csrf_allows_post_with_valid_token, (d) test_csrf_allows_get_without_validation. 6. Create tests/infrastructure/auth/test_password.py: (a) test_hash_and_verify_password, (b) test_verify_fails_with_wrong_password. 7. Ensure all tests clean up Redis state between runs using fixtures.",
+            "status": "pending",
+            "testStrategy": "This subtask IS the test implementation. Acceptance criteria: All tests pass with >90% code coverage for src/infrastructure/auth/ module. Tests must use testcontainers[redis] for real Redis integration. Tests must be runnable via pytest and complete in under 30 seconds. Each test should be isolated with proper setup/teardown fixtures.",
+            "parentId": "undefined"
+          }
+        ],
+        "updatedAt": "2026-03-12T12:01:55.054Z"
+      },
+      {
+        "id": "10",
+        "title": "Settings management — Pydantic settings with .env auto-loading",
+        "description": "Implement centralized configuration using pydantic-settings with .env file support and validation per §15",
+        "details": "1. Create src/settings.py with Pydantic BaseSettings class: (a) model_config = SettingsConfigDict(env_file=\".env\", env_file_encoding=\"utf-8\"), (b) fields for all variables in §15 .env.example: APP_ENV, APP_VERSION, DEBUG, DEFAULT_LOCALE, ALLOWED_LOCALES (comma-separated -> list), DATABASE_URL, DATABASE_POOL_SIZE, DATABASE_MAX_OVERFLOW, REDIS_URL, SESSION_SECRET_KEY (SecretStr), SESSION_TTL, SESSION_COOKIE_NAME, SESSION_COOKIE_SECURE, SESSION_COOKIE_SAMESITE, CSRF_ENABLED, STORAGE_ENDPOINT_URL (optional), STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY, STORAGE_REGION, STORAGE_BUCKET_PREFIX, LOG_LEVEL, LOG_FORMAT, LOG_FILE_PATH (optional), LOG_DRAIN_URL (optional), OTEL_SERVICE_NAME, OTEL_SERVICE_VERSION, OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_PROTOCOL, OTEL_TRACES_SAMPLER, OTEL_TRACES_SAMPLER_ARG, ALLOWED_ORIGINS (comma-separated -> list). 2. Use @lru_cache decorator on get_settings() function. 3. Add validation: (a) SESSION_SECRET_KEY must be >= 32 bytes, (b) ALLOWED_LOCALES must include DEFAULT_LOCALE, (c) DATABASE_URL must start with postgresql+asyncpg://, (d) OTEL_TRACES_SAMPLER_ARG must be float 0-1. 4. Add test to verify settings load correctly from .env file.",
+        "testStrategy": "Unit test: (1) settings load from .env file, (2) validation raises error for short SESSION_SECRET_KEY, (3) ALLOWED_ORIGINS splits comma-separated string into list, (4) DATABASE_URL validation rejects non-asyncpg URLs",
+        "priority": "high",
+        "dependencies": [
+          "1"
+        ],
+        "status": "done",
+        "subtasks": [
+          {
+            "id": 1,
+            "title": "Create src/settings.py with BaseSettings class and model configuration",
+            "description": "Create the settings.py module with Pydantic BaseSettings class configured to auto-load .env file with proper encoding",
+            "dependencies": [],
+            "details": "1. Create src/ directory if it doesn't exist. 2. Create src/settings.py file. 3. Import BaseSettings from pydantic_settings and SettingsConfigDict. 4. Define a Settings class inheriting from BaseSettings. 5. Add model_config = SettingsConfigDict(env_file=\".env\", env_file_encoding=\"utf-8\", extra=\"ignore\") to enable .env auto-loading. 6. Add docstring explaining the settings class purpose and .env auto-loading behavior.",
+            "status": "pending",
+            "testStrategy": "Unit test to verify Settings class can be instantiated and model_config is properly set with correct env_file and encoding parameters",
+            "parentId": "undefined"
+          },
+          {
+            "id": 2,
+            "title": "Add all application environment variable fields to Settings class",
+            "description": "Define all field definitions for the environment variables specified in PRD §15, including APP_ENV, DEBUG, DATABASE_URL, REDIS_URL, session configs, storage configs, logging configs, and OTEL configs",
+            "dependencies": [
+              1
+            ],
+            "details": "Add fields to Settings class: (a) Application: APP_ENV (str, default=\"development\"), APP_VERSION (str, default=\"0.1.0\"), DEBUG (bool, default=False), DEFAULT_LOCALE (str, default=\"en\"), ALLOWED_LOCALES (str) that will be parsed to list. (b) Database: DATABASE_URL (str), DATABASE_POOL_SIZE (int, default=10), DATABASE_MAX_OVERFLOW (int, default=20). (c) Redis: REDIS_URL (str). (d) Session: SESSION_SECRET_KEY (SecretStr), SESSION_TTL (int, default=86400), SESSION_COOKIE_NAME (str, default=\"session_id\"), SESSION_COOKIE_SECURE (bool, default=False), SESSION_COOKIE_SAMESITE (str, default=\"lax\"), CSRF_ENABLED (bool, default=True). (e) Storage: STORAGE_ENDPOINT_URL (str | None, default=None), STORAGE_ACCESS_KEY_ID (str), STORAGE_SECRET_ACCESS_KEY (str), STORAGE_REGION (str, default=\"us-east-1\"), STORAGE_BUCKET_PREFIX (str, default=\"dev\"). (f) Logging: LOG_LEVEL (str, default=\"INFO\"), LOG_FORMAT (str, default=\"console\"), LOG_FILE_PATH (str | None, default=None), LOG_DRAIN_URL (str | None, default=None). (g) OTEL: OTEL_SERVICE_NAME (str, default=\"app-backend\"), OTEL_SERVICE_VERSION (str, default=\"0.1.0\"), OTEL_EXPORTER_OTLP_ENDPOINT (str, default=\"http://localhost:4317\"), OTEL_EXPORTER_OTLP_PROTOCOL (str, default=\"grpc\"), OTEL_TRACES_SAMPLER (str, default=\"parentbased_always_on\"), OTEL_TRACES_SAMPLER_ARG (float, default=1.0). (h) Security: ALLOWED_ORIGINS (str, default=\"http://localhost:3000\"). Use Field() with validation where appropriate and add descriptive comments for each section.",
+            "status": "pending",
+            "testStrategy": "Unit test to verify all fields exist, have correct types, and default values are properly set when no .env file is present",
+            "parentId": "undefined"
+          },
+          {
+            "id": 3,
+            "title": "Implement custom validators for settings fields",
+            "description": "Add Pydantic field validators and model validators to enforce business rules: SESSION_SECRET_KEY minimum length, ALLOWED_LOCALES contains DEFAULT_LOCALE, DATABASE_URL protocol validation, and OTEL_TRACES_SAMPLER_ARG range validation",
+            "dependencies": [
+              2
+            ],
+            "details": "1. Add @field_validator for SESSION_SECRET_KEY to check that the decoded secret is >= 32 bytes, raise ValueError with descriptive message if too short. 2. Add @model_validator(mode='after') to verify DEFAULT_LOCALE is present in the parsed ALLOWED_LOCALES list, raise ValueError if not. 3. Add @field_validator for DATABASE_URL to ensure it starts with 'postgresql+asyncpg://', raise ValueError if using wrong dialect or driver. 4. Add @field_validator for OTEL_TRACES_SAMPLER_ARG to check value is between 0.0 and 1.0 inclusive, raise ValueError if out of range. 5. Import field_validator and model_validator from pydantic. 6. Add validation error messages that are clear and actionable.",
+            "status": "pending",
+            "testStrategy": "Unit tests: (1) short SESSION_SECRET_KEY raises ValueError, (2) valid 32+ byte key passes, (3) DEFAULT_LOCALE not in ALLOWED_LOCALES raises ValueError, (4) DATABASE_URL without asyncpg raises ValueError, (5) OTEL_TRACES_SAMPLER_ARG outside 0-1 range raises ValueError, (6) valid values for all validators pass",
+            "parentId": "undefined"
+          },
+          {
+            "id": 4,
+            "title": "Add property methods for parsing comma-separated string fields",
+            "description": "Implement @property methods or field validators to parse ALLOWED_LOCALES and ALLOWED_ORIGINS from comma-separated strings into lists",
+            "dependencies": [
+              2
+            ],
+            "details": "1. Add a @field_validator or @computed_field for allowed_locales_list that takes ALLOWED_LOCALES string, splits by comma, strips whitespace from each item, and returns list[str]. Handle empty strings gracefully. 2. Add similar validator/computed field for allowed_origins_list parsing ALLOWED_ORIGINS into list[str]. 3. Ensure the original string fields remain accessible if needed for debugging. 4. Consider using model_validator(mode='after') if cross-field dependencies exist. 5. Add type hints for the computed list properties.",
+            "status": "pending",
+            "testStrategy": "Unit tests: (1) ALLOWED_LOCALES=\"en,zh-Hans,zh-Hant\" parses to [\"en\", \"zh-Hans\", \"zh-Hant\"], (2) ALLOWED_ORIGINS with spaces \"http://localhost:3000, http://localhost:8000\" correctly strips whitespace, (3) single value without comma works, (4) empty string returns empty list or raises appropriate error",
+            "parentId": "undefined"
+          },
+          {
+            "id": 5,
+            "title": "Implement get_settings() function with lru_cache and create test file",
+            "description": "Create a cached get_settings() function using @lru_cache decorator to return singleton Settings instance, and write comprehensive tests in src/test_settings.py",
+            "dependencies": [
+              3,
+              4
+            ],
+            "details": "1. Import lru_cache from functools. 2. Define get_settings() function decorated with @lru_cache() that instantiates and returns Settings(). 3. Add docstring explaining the function returns a cached singleton instance. 4. Create src/test_settings.py following the co-located test convention. 5. Write test_settings_load_from_env that creates a temporary .env file, sets environment variables, and verifies Settings loads them correctly. 6. Write test_session_secret_key_validation_short_key that verifies ValidationError is raised for secret < 32 bytes. 7. Write test_allowed_locales_contains_default that verifies ValidationError when DEFAULT_LOCALE not in ALLOWED_LOCALES. 8. Write test_database_url_asyncpg_validation that verifies error for non-asyncpg DATABASE_URL. 9. Write test_otel_sampler_arg_range that verifies error for values outside 0-1 range. 10. Write test_comma_separated_parsing for ALLOWED_LOCALES and ALLOWED_ORIGINS. 11. Write test_get_settings_returns_singleton verifying lru_cache works. 12. Use pytest and pydantic ValidationError in tests.",
+            "status": "pending",
+            "testStrategy": "All tests in src/test_settings.py: (1) settings load from .env file, (2) validation raises error for short SESSION_SECRET_KEY, (3) ALLOWED_ORIGINS splits comma-separated string into list, (4) DATABASE_URL validation rejects non-asyncpg URLs, (5) DEFAULT_LOCALE validation ensures it's in ALLOWED_LOCALES list, (6) OTEL_TRACES_SAMPLER_ARG validation for 0-1 range, (7) get_settings() returns cached singleton, (8) all field defaults work when .env absent",
+            "parentId": "undefined"
+          }
+        ],
+        "updatedAt": "2026-03-12T12:02:36.389Z"
+      },
+      {
+        "id": "11",
+        "title": "Domain structure and contracts — users domain with DDD layers, contracts, and repository pattern",
+        "description": "Implement representative 'users' domain with full DDD structure (domain, app, infra, api, contracts) per §4, §6, §8",
+        "details": "1. Create src/domains/users/contracts/ with: (a) UserSummary frozen dataclass (id, email, display_name, is_active), (b) UserQueryService Protocol with async get_by_id(user_id) -> UserSummary | None and exists(user_id) -> bool, (c) UserRegistered, UserEmailChanged event dataclasses inheriting from DomainEvent. 2. Create src/domains/users/domain/model.py with User aggregate root: (a) id: UUID (v7), email: Email, hashed_password: str, display_name: str, is_active: bool, created_at: datetime, (b) register(email, password) factory method that hashes password and raises UserRegistered event, (c) change_email(new_email) method that raises UserEmailChanged event, (d) _events: list[DomainEvent] to collect events. 3. Create src/domains/users/domain/repository.py AbstractUserRepository Protocol with: (a) add(user), (b) get_by_id(user_id), (c) get_by_email(email), (d) save(user). 4. Create src/domains/users/infra/orm.py with SQLAlchemy users table mapped to User model using registry.mapped_column, schema='users'. 5. Create src/domains/users/infra/repository.py implementing AbstractUserRepository using SQLAlchemy async session. 6. Create src/domains/users/app/commands.py with RegisterUser, ChangeUserEmail dataclasses. 7. Create src/domains/users/app/handlers.py with command handlers using UnitOfWork that collects events and flushes to outbox. 8. Add co-located tests: test_model.py (unit, no I/O), test_repository.py (integration with testcontainers), test_handlers.py (unit with fakes).",
+        "testStrategy": "Tests: (1) User.register() creates aggregate with UUID v7 and raises UserRegistered event, (2) change_email() raises UserEmailChanged event, (3) repository.add() persists to users.users table, (4) repository.get_by_email() returns User or None, (5) command handler commits user + event to outbox in same transaction, (6) contracts are importable from other domains without importing domain internals",
+        "priority": "high",
+        "dependencies": [
+          "3",
+          "9",
+          "10"
+        ],
+        "status": "done",
+        "subtasks": [
+          {
+            "id": 1,
+            "title": "Create users domain contracts layer with DTOs, protocols, and events",
+            "description": "Implement src/domains/users/contracts/ module with UserSummary frozen dataclass, UserQueryService Protocol, and domain event dataclasses (UserRegistered, UserEmailChanged) inheriting from shared_kernel DomainEvent",
+            "dependencies": [],
+            "details": "Create src/domains/users/contracts/__init__.py, queries.py, and events.py. In queries.py, define UserSummary as a frozen dataclass with fields: id (UUID), email (str), display_name (str), is_active (bool). Define UserQueryService as a Protocol with async methods: get_by_id(user_id: UUID) -> UserSummary | None and exists(user_id: UUID) -> bool. In events.py, create UserRegistered and UserEmailChanged as frozen dataclasses inheriting from shared_kernel.domain.events.DomainEvent with appropriate payload fields. Export all public types from __init__.py.",
+            "status": "pending",
+            "testStrategy": "Unit tests verify: (1) UserSummary is frozen and cannot be modified, (2) UserQueryService Protocol has correct method signatures, (3) UserRegistered event contains user_id, email, display_name in payload, (4) UserEmailChanged event contains user_id, old_email, new_email in payload",
+            "parentId": "undefined"
+          },
+          {
+            "id": 2,
+            "title": "Implement User aggregate root with domain logic and event collection",
+            "description": "Create src/domains/users/domain/model.py with User aggregate root class containing business logic, factory methods, and domain event collection capabilities",
+            "dependencies": [
+              1
+            ],
+            "details": "Define User class with attributes: id (UUID v7 from uuid7 library), email (Email value object from shared_kernel), hashed_password (str), display_name (str), is_active (bool), created_at (datetime), _events (list[DomainEvent]). Implement register(email: str, password: str) -> User class method that creates a new User with UUID v7, hashes password using passlib bcrypt, sets is_active=True, created_at=now(), and appends UserRegistered event to _events. Implement change_email(new_email: str) method that validates email, updates self.email, and appends UserEmailChanged event to _events. Add events property to retrieve collected events. Also create src/domains/users/domain/repository.py with AbstractUserRepository Protocol defining: async add(user: User), async get_by_id(user_id: UUID) -> User | None, async get_by_email(email: str) -> User | None, async save(user: User).",
+            "status": "pending",
+            "testStrategy": "Unit tests in test_model.py verify: (1) User.register() creates User with UUID v7 (time-ordered), (2) register() hashes password correctly, (3) register() raises UserRegistered event with correct payload, (4) change_email() updates email and raises UserEmailChanged event, (5) events are collected in _events list, (6) AbstractUserRepository Protocol has correct async method signatures",
+            "parentId": "undefined"
+          },
+          {
+            "id": 3,
+            "title": "Build infrastructure layer with SQLAlchemy ORM and repository implementation",
+            "description": "Create src/domains/users/infra/orm.py with SQLAlchemy table mapping and src/domains/users/infra/repository.py implementing AbstractUserRepository using async SQLAlchemy sessions",
+            "dependencies": [
+              2
+            ],
+            "details": "In orm.py, use SQLAlchemy registry.mapped_column to map User aggregate to users.users table (schema='users'). Define columns: id (UUID, primary_key), email (String, unique, not null), hashed_password (String, not null), display_name (String, not null), is_active (Boolean, default=True), created_at (DateTime with timezone, default=now()). Use SQLAlchemy 2.0 declarative mapping style with registry.map_imperatively or mapped_column. In repository.py, implement SqlAlchemyUserRepository class implementing AbstractUserRepository. Use AsyncSession from SQLAlchemy. Implement add() to session.add(user), get_by_id() using select().where(), get_by_email() using select().where(email=...), and save() to merge changes. Handle serialization/deserialization between User domain model and ORM entities.",
+            "status": "pending",
+            "testStrategy": "Integration tests in test_repository.py using testcontainers Postgres: (1) add() persists User to users.users table, (2) get_by_id() returns User or None, (3) get_by_email() returns User or None, (4) save() updates existing user fields, (5) concurrent updates don't lose data, (6) email uniqueness constraint is enforced",
+            "parentId": "undefined"
+          },
+          {
+            "id": 4,
+            "title": "Implement application layer with commands and command handlers",
+            "description": "Create src/domains/users/app/commands.py with command DTOs and src/domains/users/app/handlers.py with command handlers that orchestrate domain logic using UnitOfWork pattern",
+            "dependencies": [
+              3
+            ],
+            "details": "In commands.py, define RegisterUser and ChangeUserEmail as frozen dataclasses. RegisterUser fields: email (str), password (str), display_name (str). ChangeUserEmail fields: user_id (UUID), new_email (str). In handlers.py, implement RegisterUserHandler and ChangeUserEmailHandler as async functions or classes. Handlers should: (1) accept UnitOfWork from shared_kernel.infra.uow, (2) use AbstractUserRepository from UoW, (3) invoke domain methods (User.register(), user.change_email()), (4) collect events from aggregate._events, (5) call uow.commit() which flushes aggregate changes AND events to outbox table in same transaction, (6) return appropriate result DTO or raise domain exceptions. Use dependency injection for repository.",
+            "status": "pending",
+            "testStrategy": "Unit tests in test_handlers.py using fake repository and fake UoW: (1) RegisterUserHandler creates user and commits to UoW, (2) events from User.register() are collected by UoW, (3) ChangeUserEmailHandler updates user email and collects event, (4) handlers raise DomainException for invalid inputs, (5) UoW.commit() is called exactly once per handler",
+            "parentId": "undefined"
+          },
+          {
+            "id": 5,
+            "title": "Add comprehensive co-located test suite for all domain layers",
+            "description": "Create test_model.py, test_repository.py, and test_handlers.py files co-located with their respective modules, covering unit tests (pure logic) and integration tests (with testcontainers)",
+            "dependencies": [
+              4
+            ],
+            "details": "Create src/domains/users/domain/test_model.py for pure unit tests: test User.register() factory method, UUID v7 generation, password hashing, event collection, and change_email() logic without any I/O. Create src/domains/users/infra/test_repository.py for integration tests using testcontainers Postgres: test add(), get_by_id(), get_by_email(), save(), uniqueness constraints, and concurrent access patterns. Create src/domains/users/app/test_handlers.py for unit tests with fakes: test RegisterUserHandler and ChangeUserEmailHandler using in-memory fake repository and fake UoW, verify event collection and transaction boundaries. Use pytest fixtures from src/conftest.py for shared test infrastructure (db sessions, testcontainers setup). Ensure all tests follow AAA pattern (Arrange-Act-Assert) and have descriptive names.",
+            "status": "pending",
+            "testStrategy": "Meta-test strategy: (1) test_model.py runs in <100ms with no external dependencies, (2) test_repository.py uses testcontainers and completes in <5s, (3) test_handlers.py runs in <100ms using fakes, (4) all tests have >90% code coverage for their respective modules, (5) tests are isolated and can run in parallel via pytest-xdist",
+            "parentId": "undefined"
+          }
+        ],
+        "updatedAt": "2026-03-12T12:04:11.260Z"
+      },
+      {
+        "id": "12",
+        "title": "Outbox relay worker and inbox event processing",
+        "description": "Implement background worker that polls outbox tables, publishes events to Redis Streams, and processes events via inbox pattern with retries per §5",
+        "details": "1. Create src/infrastructure/events/outbox_relay.py with OutboxRelayWorker: (a) asyncio task that runs every 1s, (b) for each domain schema: fetch pending events via OutboxRepository.fetch_pending(limit=100), (c) publish each to Redis stream {domain}:events via RedisEventPublisher, (d) mark as relayed in outbox, (e) wrap in OTEL manual span with attributes: domain, event_type, (f) increment events.published.total counter. 2. Handle errors: if publish fails, increment retry_count and set last_error; do not mark as relayed. 3. Create src/infrastructure/events/inbox_consumer.py with InboxEventConsumer: (a) XREADGROUP consumer per domain stream, (b) for each event: check InboxRepository.is_processed(event_id), (c) if not processed: invoke registered event handler, (d) on success: InboxRepository.mark_processed(), (e) on failure: increment retry_count, calculate next_retry_at with exponential backoff (5s, 30s, 2m, 10m, 1h, dead), (f) wrap in OTEL manual span, (g) increment events.processed.total counter with status label. 4. Create event handler registry pattern: EventHandlerRegistry.register(event_type, handler_fn). 5. Add lifespan startup task in src/main.py to start OutboxRelayWorker and InboxEventConsumer as background asyncio tasks. 6. Add integration tests with testcontainers to verify end-to-end event flow: domain event → outbox → Redis → inbox → handler.",
+        "testStrategy": "Integration tests with testcontainers: (1) event inserted into outbox is published to Redis within 5s, (2) consumer processes event and marks inbox as processed, (3) duplicate event is skipped (idempotency), (4) failed handler retries with exponential backoff, (5) after 6 retries event status is 'dead', (6) OTEL spans and metrics are created",
+        "priority": "high",
+        "dependencies": [
+          "3",
+          "4",
+          "11"
+        ],
+        "status": "done",
+        "subtasks": [
+          {
+            "id": 1,
+            "title": "Implement OutboxRelayWorker background task",
+            "description": "Create the outbox relay worker that polls outbox tables and publishes events to Redis Streams with OTEL instrumentation and error handling",
+            "dependencies": [],
+            "details": "Create src/infrastructure/events/outbox_relay.py with OutboxRelayWorker class. Implement as an asyncio task that runs every 1 second. For each domain schema (users, orders, etc.), fetch pending events via OutboxRepository.fetch_pending(limit=100). Publish each event to Redis stream '{domain}:events' using RedisEventPublisher. On successful publish, mark the event as relayed in the outbox table. Wrap each publish operation in an OTEL manual span with attributes: domain, event_type, aggregate_id. Increment 'events.published.total' counter metric with labels for domain and event_type. Handle errors by incrementing retry_count and setting last_error without marking as relayed. Include proper exception handling and logging for failed publishes.",
+            "status": "pending",
+            "testStrategy": "Integration test with testcontainers: (1) Insert event into outbox, verify it's published to Redis within 5s, (2) Verify outbox row is marked as relayed after successful publish, (3) Test error handling - failed publish increments retry_count and sets last_error without marking as relayed, (4) Verify OTEL span is created with correct attributes, (5) Verify metrics counter is incremented",
+            "parentId": "undefined"
+          },
+          {
+            "id": 2,
+            "title": "Implement InboxEventConsumer with XREADGROUP processing",
+            "description": "Create the inbox consumer that reads from Redis Streams using consumer groups and processes events with idempotency checks",
+            "dependencies": [
+              1
+            ],
+            "details": "Create src/infrastructure/events/inbox_consumer.py with InboxEventConsumer class. Use XREADGROUP to consume events from each domain stream ('{domain}:events') with a consumer group. For each consumed event: (1) Check if already processed via InboxRepository.is_processed(event_id), (2) If not processed, invoke the registered event handler from the event handler registry, (3) On success, call InboxRepository.mark_processed() to set status='processed' and processed_at timestamp, (4) On failure, increment retry_count and calculate next_retry_at using exponential backoff (5s, 30s, 2m, 10m, 1h), after 6 retries set status='dead'. Wrap each event processing in an OTEL manual span with attributes: domain, event_type, event_id, status. Increment 'events.processed.total' counter with labels: domain, event_type, status (success/failed). If event is already processed, skip processing (idempotency).",
+            "status": "pending",
+            "testStrategy": "Integration test with testcontainers: (1) Publish event to Redis stream, verify consumer processes it and marks inbox as processed, (2) Publish duplicate event with same event_id, verify it's skipped (idempotency), (3) Test retry logic - simulate handler failure, verify retry_count increments and next_retry_at is set with exponential backoff, (4) After 6 retries, verify status is set to 'dead', (5) Verify OTEL spans and metrics are recorded correctly",
+            "parentId": "undefined"
+          },
+          {
+            "id": 3,
+            "title": "Create EventHandlerRegistry pattern for event handlers",
+            "description": "Implement a registry pattern to allow domains to register event handlers for specific event types",
+            "dependencies": [],
+            "details": "Create EventHandlerRegistry class in src/infrastructure/events/inbox_consumer.py or separate file. Implement register(event_type: str, handler_fn: Callable) method to map event types to handler functions. Implement get_handler(event_type: str) -> Optional[Callable] method to retrieve registered handlers. Support both synchronous and asynchronous handler functions. Include validation to prevent duplicate registrations for the same event_type. Handler functions should accept a DomainEvent parameter. The registry should be a singleton or module-level instance that can be imported and used by both the consumer and domain event handlers. Include proper type hints and documentation.",
+            "status": "pending",
+            "testStrategy": "Unit tests: (1) Register a handler and verify it can be retrieved, (2) Register multiple handlers for different event types, (3) Test retrieval of non-existent handler returns None, (4) Test that duplicate registration raises appropriate error or overwrites with warning, (5) Test both sync and async handler registration and invocation",
+            "parentId": "undefined"
+          },
+          {
+            "id": 4,
+            "title": "Integrate OutboxRelayWorker and InboxEventConsumer into FastAPI lifespan",
+            "description": "Add lifespan startup and shutdown tasks in src/main.py to start background workers as asyncio tasks",
+            "dependencies": [
+              1,
+              2,
+              3
+            ],
+            "details": "In src/main.py, implement FastAPI lifespan context manager using @asynccontextmanager. On startup: (1) Create instances of OutboxRelayWorker and InboxEventConsumer with necessary dependencies (repositories, Redis client, etc.), (2) Start both workers as background asyncio tasks using asyncio.create_task(), (3) Store task references for cleanup. On shutdown: (1) Cancel both background tasks gracefully, (2) Wait for tasks to complete with a timeout, (3) Close any open connections. Ensure proper dependency injection for database sessions, Redis connections, and repositories. Add startup logging to confirm workers are running. Handle exceptions during startup/shutdown gracefully to prevent app from failing to start. Consider using a task group (asyncio.TaskGroup) for better task management.",
+            "status": "pending",
+            "testStrategy": "Integration test: (1) Start FastAPI app and verify both workers are running, (2) Insert event into outbox and verify end-to-end flow: outbox → Redis → inbox → handler within 10s, (3) Shutdown app and verify tasks are cancelled gracefully, (4) Test that app starts successfully even if workers encounter non-fatal errors",
+            "parentId": "undefined"
+          },
+          {
+            "id": 5,
+            "title": "Add end-to-end integration tests for event flow",
+            "description": "Create comprehensive integration tests with testcontainers to verify the complete event flow from outbox to handler execution",
+            "dependencies": [
+              4
+            ],
+            "details": "Create integration test file (e.g., src/infrastructure/events/test_event_flow.py or tests/e2e/test_event_flow.py). Use testcontainers to spin up PostgreSQL and Redis. Test scenarios: (1) Domain event inserted into outbox is published to Redis within 5s and consumed successfully, (2) Event is marked as relayed in outbox and processed in inbox, (3) Duplicate event with same event_id is skipped (idempotency check), (4) Failed handler retries with exponential backoff (5s, 30s, 2m intervals), (5) After 6 failed retries, event status is set to 'dead' and no more retries occur, (6) Multiple concurrent events are processed correctly, (7) Verify OTEL spans are created for both relay and consumption, (8) Verify metrics counters are incremented correctly. Use a simple test event handler that can be configured to succeed or fail. Assert on database state (outbox.relayed_at, inbox.status, inbox.retry_count) and Redis stream contents.",
+            "status": "pending",
+            "testStrategy": "This subtask itself contains the integration test strategy. Success criteria: All 8 test scenarios pass consistently, tests complete within reasonable time (< 30s total), proper cleanup of test containers and data, tests are repeatable and don't leave residual state",
+            "parentId": "undefined"
+          }
+        ],
+        "updatedAt": "2026-03-12T12:04:48.070Z"
+      },
+      {
+        "id": "13",
+        "title": "Users API — FastAPI router with registration, login, logout, and profile endpoints",
+        "description": "Implement HTTP API for users domain with v1 routes, Pydantic schemas, auth dependencies, and OpenAPI docs per §12",
+        "details": "1. Create src/domains/users/api/v1/schemas.py with Pydantic request/response models: (a) RegisterUserRequest (email, password, display_name), (b) LoginRequest (email, password), (c) UserResponse (id, email, display_name, is_active, created_at), (d) ErrorResponse (code, message, fields optional), (e) ResponseEnvelope[T] generic (data: T, meta: {request_id, timestamp, locale}). 2. Create src/domains/users/api/v1/router.py with routes: (a) POST /api/v1/users/register -> calls RegisterUser handler, returns 201 with UserResponse, (b) POST /api/v1/users/login -> verifies credentials, creates session, sets cookie, returns 200 with UserResponse, (c) POST /api/v1/users/logout -> destroys session, clears cookie, returns 204, (d) GET /api/v1/users/me -> requires auth, returns UserResponse. 3. Create src/domains/users/api/v1/deps.py with dependency to get_current_user() from request.state.session. 4. Wrap all responses in ResponseEnvelope with meta containing request_id from correlation_id.get(), timestamp, and locale from request.state.locale. 5. Add 401/403 error responses with i18n messages. 6. Add OpenAPI tags and examples. 7. Add test_router.py using httpx AsyncClient with testcontainers to verify: registration, login (cookie set), logout (cookie cleared), /me endpoint auth requirement, 422 validation errors.",
+        "testStrategy": "Integration tests with httpx AsyncClient: (1) POST /register creates user in DB and returns 201, (2) POST /login with valid credentials returns session cookie, (3) GET /me with cookie returns user data, (4) GET /me without cookie returns 401, (5) POST /logout clears cookie, (6) invalid email format returns 422 with validation.email.invalid error key",
+        "priority": "high",
+        "dependencies": [
+          "11",
+          "9",
+          "7",
+          "8"
+        ],
+        "status": "done",
+        "subtasks": [
+          {
+            "id": 1,
+            "title": "Create Pydantic request/response schemas for Users API",
+            "description": "Implement all Pydantic models for the Users API endpoints including request models, response models, error schemas, and the generic ResponseEnvelope wrapper",
+            "dependencies": [],
+            "details": "Create src/domains/users/api/v1/schemas.py with the following models:\n\n1. RegisterUserRequest(BaseModel):\n   - email: EmailStr (validated email format)\n   - password: str (min length validation)\n   - display_name: str (max length validation)\n\n2. LoginRequest(BaseModel):\n   - email: EmailStr\n   - password: str\n\n3. UserResponse(BaseModel):\n   - id: UUID\n   - email: str\n   - display_name: str\n   - is_active: bool\n   - created_at: datetime\n\n4. ErrorResponse(BaseModel):\n   - code: str\n   - message: str\n   - fields: Optional[dict[str, str]] = None\n\n5. ResponseEnvelope[T](BaseModel, Generic[T]):\n   - data: T\n   - meta: dict with request_id (str), timestamp (str in ISO format), locale (str)\n\nAll models should use Pydantic v2 syntax with proper field validators and examples for OpenAPI documentation. Include model_config with json_schema_extra for OpenAPI examples.",
+            "status": "pending",
+            "testStrategy": "Unit tests to verify: (1) RegisterUserRequest validates email format and rejects invalid emails, (2) password length validation works, (3) UserResponse serializes datetime to ISO format, (4) ResponseEnvelope correctly wraps generic data types, (5) ErrorResponse handles optional fields correctly",
+            "parentId": "undefined"
+          },
+          {
+            "id": 2,
+            "title": "Implement authentication dependency for protected routes",
+            "description": "Create FastAPI dependency functions to extract and validate authenticated user sessions from request state",
+            "dependencies": [
+              1
+            ],
+            "details": "Create src/domains/users/api/v1/deps.py with authentication dependencies:\n\n1. async def get_current_user(request: Request) -> UserResponse:\n   - Access request.state.session to get SessionData (set by SessionAuthMiddleware from Task 9)\n   - If session is None, raise HTTPException(status_code=401, detail={\"error\": {\"code\": \"UNAUTHORIZED\", \"message\": \"Authentication required\"}})\n   - Extract user_id from session.user_id\n   - Return UserResponse with user data from session (id=session.user_id, email=session.email, display_name from session, is_active=True, created_at from session.created_at)\n\n2. async def get_optional_user(request: Request) -> UserResponse | None:\n   - Same as get_current_user but returns None instead of raising exception if not authenticated\n   - Used for endpoints that optionally support authentication\n\nThese dependencies integrate with the session management system from Task 9 which stores SessionData in request.state.session via middleware.",
+            "status": "pending",
+            "testStrategy": "Unit tests with mocked Request objects: (1) get_current_user returns UserResponse when session exists in request.state, (2) get_current_user raises 401 HTTPException when session is None, (3) get_optional_user returns None when session is None, (4) get_optional_user returns UserResponse when session exists",
+            "parentId": "undefined"
+          },
+          {
+            "id": 3,
+            "title": "Create Users API router with registration and login endpoints",
+            "description": "Implement POST /api/v1/users/register and POST /api/v1/users/login routes with proper request/response handling, session creation, and cookie management",
+            "dependencies": [
+              1,
+              2
+            ],
+            "details": "Create src/domains/users/api/v1/router.py with APIRouter and routes:\n\n1. POST /api/v1/users/register:\n   - Accept RegisterUserRequest body\n   - Call RegisterUser command handler (from Task 11) with email, password, display_name\n   - On success, return ResponseEnvelope[UserResponse] with status 201\n   - On duplicate email, return 409 with ErrorResponse(code=\"EMAIL_TAKEN\", message=_(\"errors.user.email_taken\"))\n   - Wrap response in ResponseEnvelope with meta containing request_id from correlation_id.get(), timestamp as ISO string, locale from request.state.locale\n\n2. POST /api/v1/users/login:\n   - Accept LoginRequest body\n   - Verify credentials using repository.get_by_email() and password hash verification\n   - On success, call SessionManager.create_session() (from Task 9) to create session and get signed cookie\n   - Set session cookie and CSRF cookie in response\n   - Return 200 with ResponseEnvelope[UserResponse]\n   - On invalid credentials, return 401 with ErrorResponse(code=\"INVALID_CREDENTIALS\", message=_(\"errors.auth.invalid_credentials\"))\n\nBoth routes should include OpenAPI tags=[\"users\"], response_model, and examples. Use asgi-correlation-id's correlation_id.get() for request_id in meta.",
+            "status": "pending",
+            "testStrategy": "Integration tests with httpx AsyncClient and testcontainers: (1) POST /register with valid data creates user and returns 201 with UserResponse, (2) POST /register with duplicate email returns 409, (3) POST /login with valid credentials returns 200 and sets session cookie, (4) POST /login with invalid credentials returns 401, (5) all responses wrapped in ResponseEnvelope with correct meta fields",
+            "parentId": "undefined"
+          },
+          {
+            "id": 4,
+            "title": "Create logout and profile endpoints with authentication",
+            "description": "Implement POST /api/v1/users/logout and GET /api/v1/users/me routes with session management and authentication requirements",
+            "dependencies": [
+              2,
+              3
+            ],
+            "details": "Add to src/domains/users/api/v1/router.py:\n\n1. POST /api/v1/users/logout:\n   - Require authentication via Depends(get_current_user)\n   - Extract session_id from request.state.session\n   - Call SessionManager.destroy_session(session_id) to remove from Redis\n   - Clear session and CSRF cookies using Response.delete_cookie()\n   - Return 204 No Content (no response body)\n   - On unauthenticated request, return 401 via dependency\n\n2. GET /api/v1/users/me:\n   - Require authentication via Depends(get_current_user) which returns UserResponse\n   - Return ResponseEnvelope[UserResponse] with authenticated user data\n   - Return 200 on success\n   - Return 401 if not authenticated (via dependency)\n\nBoth routes need OpenAPI documentation with proper tags, security requirements (session cookie), and response examples. Include 401/403 responses in OpenAPI spec with i18n error messages.",
+            "status": "pending",
+            "testStrategy": "Integration tests with httpx AsyncClient: (1) POST /logout with valid session clears cookies and returns 204, (2) POST /logout without session returns 401, (3) GET /me with valid session returns UserResponse wrapped in envelope, (4) GET /me without session returns 401, (5) verify cookies are cleared after logout by attempting GET /me",
+            "parentId": "undefined"
+          },
+          {
+            "id": 5,
+            "title": "Add comprehensive integration tests and OpenAPI documentation",
+            "description": "Create complete test suite using testcontainers to verify all router functionality, validation errors, i18n support, and OpenAPI schema generation",
+            "dependencies": [
+              3,
+              4
+            ],
+            "details": "Create src/domains/users/api/v1/test_router.py with integration tests:\n\n1. Test registration flow:\n   - Valid registration returns 201 with correct UserResponse shape\n   - User persists in PostgreSQL (verify with direct DB query)\n   - Duplicate email returns 409\n   - Invalid email format returns 422 with validation error shape per §12 (fields map with stable keys)\n\n2. Test login/logout flow:\n   - Valid login sets session cookie with correct attributes (HttpOnly, Secure, SameSite)\n   - Invalid credentials return 401\n   - Logout clears session cookie\n   - Login sets CSRF token cookie\n\n3. Test /me endpoint:\n   - Authenticated request returns user data\n   - Unauthenticated request returns 401\n   - Session cookie is required\n\n4. Test validation errors:\n   - Missing required fields return 422 with VALIDATION_ERROR code\n   - Field errors use stable dot-notation keys (validation.email.invalid, validation.required)\n   - Errors match §12 specification\n\n5. Test i18n:\n   - Accept-Language header affects error message locale\n   - Meta includes resolved locale\n\nUse testcontainers for Postgres and Redis, httpx AsyncClient with app fixture. Add OpenAPI tags, examples, and security schemes to all routes.",
+            "status": "pending",
+            "testStrategy": "Run pytest with coverage: pytest src/domains/users/api/v1/test_router.py --cov --cov-report=term-missing. Verify: (1) all status codes match spec, (2) response shapes match ResponseEnvelope, (3) cookies have correct security flags, (4) validation error structure per §12, (5) OpenAPI schema generated correctly at /docs",
+            "parentId": "undefined"
+          }
+        ],
+        "updatedAt": "2026-03-12T12:05:43.053Z"
+      },
+      {
+        "id": "14",
+        "title": "Database migrations — Alembic setup per domain with schema isolation",
+        "description": "Set up Alembic migration environments for each domain with schema-specific configuration and create initial migrations per §9, §16",
+        "details": "1. Create src/domains/users/migrations/ directory with alembic.ini and env.py. 2. Configure env.py to: (a) load users metadata from src/domains/users/infra/orm.py, (b) execute SET search_path TO users before running migrations, (c) use NullPool for migration runs, (d) load DATABASE_URL from settings. 3. Create initial migration for users schema with: (a) CREATE SCHEMA IF NOT EXISTS users, (b) CREATE TABLE users.users (id UUID PRIMARY KEY, email TEXT UNIQUE NOT NULL, hashed_password TEXT NOT NULL, display_name TEXT NOT NULL, is_active BOOLEAN DEFAULT true, created_at TIMESTAMPTZ DEFAULT now()), (c) CREATE TABLE users.outbox (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), aggregate_type TEXT NOT NULL, aggregate_id UUID NOT NULL, event_type TEXT NOT NULL, payload JSONB NOT NULL, metadata JSONB DEFAULT '{}', created_at TIMESTAMPTZ DEFAULT now(), relayed_at TIMESTAMPTZ, retry_count INT DEFAULT 0, last_error TEXT), (d) CREATE INDEX ON users.outbox (relayed_at, created_at) WHERE relayed_at IS NULL, (e) CREATE TABLE users.inbox (id UUID PRIMARY KEY, event_type TEXT NOT NULL, payload JSONB NOT NULL, status TEXT DEFAULT 'pending', received_at TIMESTAMPTZ DEFAULT now(), processed_at TIMESTAMPTZ, retry_count INT DEFAULT 0, next_retry_at TIMESTAMPTZ, last_error TEXT). 4. Create scripts/migrate.py that: (a) accepts --domain flag (optional), (b) iterates all domain migrations/ folders (or just specified domain), (c) runs alembic upgrade head for each. 5. Add downgrade() implementations for all migrations. 6. Test migrations: run upgrade, verify tables exist, run downgrade, verify tables dropped.",
+        "testStrategy": "Integration tests with testcontainers: (1) scripts/migrate.py --domain users creates users schema and all tables, (2) users.users table has correct columns and constraints, (3) outbox table has partial index on relayed_at, (4) downgrade drops tables cleanly, (5) re-running upgrade is idempotent",
+        "priority": "high",
+        "dependencies": [
+          "11"
+        ],
+        "status": "done",
+        "subtasks": [
+          {
+            "id": 1,
+            "title": "Create Alembic migration directory structure for users domain",
+            "description": "Set up the migrations directory structure with alembic.ini configuration file for the users domain, configured for schema isolation",
+            "dependencies": [],
+            "details": "Create src/domains/users/migrations/ directory. Generate alembic.ini with script_location pointing to migrations directory, sqlalchemy.url template referencing DATABASE_URL, and timezone set to UTC. Configure version_locations to point to versions/ subdirectory. Set file_template to include timestamp and descriptive name pattern. Ensure the directory follows the structure: src/domains/users/migrations/alembic.ini and src/domains/users/migrations/versions/ (empty initially).",
+            "status": "pending",
+            "testStrategy": "Verify: (1) migrations/ directory exists at correct path, (2) alembic.ini contains correct script_location, (3) versions/ directory is created, (4) alembic.ini is parseable and contains required sections [alembic] and [loggers]",
+            "parentId": "undefined"
+          },
+          {
+            "id": 2,
+            "title": "Configure env.py with schema-aware migration runtime",
+            "description": "Create and configure env.py to load users domain metadata, execute schema isolation via search_path, use NullPool for migrations, and load DATABASE_URL from settings",
+            "dependencies": [
+              1
+            ],
+            "details": "Create src/domains/users/migrations/env.py that: (a) imports metadata from src/domains/users/infra/orm.py and sets target_metadata, (b) implements run_migrations_offline() for offline SQL generation, (c) implements run_migrations_online() that creates engine with NullPool, executes 'SET search_path TO users' before migrations, loads DATABASE_URL from settings or environment, and properly configures alembic context with connection and target_metadata. Include proper error handling and logging. Follow the pattern from PRD §9 with context.configure() and context.begin_transaction().",
+            "status": "pending",
+            "testStrategy": "Unit test: (1) env.py imports successfully, (2) target_metadata is loaded from orm.py, (3) run_migrations_online creates NullPool engine, (4) search_path is set to 'users' schema before migrations run, (5) DATABASE_URL is read from settings/env",
+            "parentId": "undefined"
+          },
+          {
+            "id": 3,
+            "title": "Create initial migration for users schema with tables",
+            "description": "Generate the initial Alembic migration that creates the users schema and all required tables (users, outbox, inbox) with proper columns, constraints, and indexes",
+            "dependencies": [
+              2
+            ],
+            "details": "Create initial migration file in versions/ directory that implements: (a) CREATE SCHEMA IF NOT EXISTS users in upgrade(), (b) CREATE TABLE users.users with columns: id UUID PRIMARY KEY, email TEXT UNIQUE NOT NULL, hashed_password TEXT NOT NULL, display_name TEXT NOT NULL, is_active BOOLEAN DEFAULT true, created_at TIMESTAMPTZ DEFAULT now(), (c) CREATE TABLE users.outbox with columns: id UUID PRIMARY KEY DEFAULT gen_random_uuid(), aggregate_type TEXT NOT NULL, aggregate_id UUID NOT NULL, event_type TEXT NOT NULL, payload JSONB NOT NULL, metadata JSONB DEFAULT '{}', created_at TIMESTAMPTZ DEFAULT now(), relayed_at TIMESTAMPTZ, retry_count INT DEFAULT 0, last_error TEXT, (d) CREATE PARTIAL INDEX on users.outbox (relayed_at, created_at) WHERE relayed_at IS NULL, (e) CREATE TABLE users.inbox with columns: id UUID PRIMARY KEY, event_type TEXT NOT NULL, payload JSONB NOT NULL, status TEXT DEFAULT 'pending', received_at TIMESTAMPTZ DEFAULT now(), processed_at TIMESTAMPTZ, retry_count INT DEFAULT 0, next_retry_at TIMESTAMPTZ, last_error TEXT. Include proper downgrade() that drops tables and schema in reverse order.",
+            "status": "pending",
+            "testStrategy": "Integration test with testcontainers: (1) run alembic upgrade head creates users schema, (2) all three tables exist in users schema, (3) users.users has email unique constraint, (4) outbox partial index exists and covers correct columns, (5) downgrade drops all tables and schema cleanly",
+            "parentId": "undefined"
+          },
+          {
+            "id": 4,
+            "title": "Implement multi-domain migration orchestration script",
+            "description": "Create scripts/migrate.py that orchestrates Alembic migrations across all domains with optional domain filtering",
+            "dependencies": [
+              3
+            ],
+            "details": "Create scripts/migrate.py that: (a) accepts optional --domain CLI argument for filtering specific domain, (b) discovers all domain migration directories by scanning src/domains/*/migrations/, (c) for each domain (or just specified domain), runs alembic upgrade head using the domain's alembic.ini, (d) provides clear logging of which domain migrations are running, (e) handles errors gracefully with proper exit codes, (f) supports --help flag with usage documentation. Use subprocess or alembic programmatic API to execute migrations. Ensure script is executable with 'uv run python scripts/migrate.py'.",
+            "status": "pending",
+            "testStrategy": "Integration test: (1) scripts/migrate.py with no args runs all domain migrations, (2) scripts/migrate.py --domain users runs only users migrations, (3) script exits with code 0 on success, (4) script logs migration progress per domain, (5) invalid domain name returns error with non-zero exit code",
+            "parentId": "undefined"
+          },
+          {
+            "id": 5,
+            "title": "Implement and test migration downgrade functionality",
+            "description": "Add complete downgrade() implementations to all migrations and verify bidirectional migration integrity with comprehensive tests",
+            "dependencies": [
+              4
+            ],
+            "details": "Ensure all migration files have properly implemented downgrade() methods that reverse upgrade() operations in correct order: (a) verify initial migration downgrade drops tables before dropping schema, (b) ensure all DROP TABLE statements use IF EXISTS, (c) ensure DROP SCHEMA uses IF EXISTS CASCADE, (d) test that downgrade operations are idempotent. Create integration tests that: run upgrade to head, verify tables exist with correct structure, run downgrade to base, verify all tables and schema are dropped, run upgrade again to verify migrations are replayable.",
+            "status": "pending",
+            "testStrategy": "Integration test with testcontainers: (1) alembic upgrade head followed by downgrade base removes all users schema objects, (2) re-running upgrade after downgrade succeeds, (3) downgrade is idempotent (running twice doesn't error), (4) verify CASCADE properly drops dependent objects, (5) database returns to clean state after full downgrade",
+            "parentId": "undefined"
+          }
+        ],
+        "updatedAt": "2026-03-12T12:06:50.988Z"
+      }
+    ],
+    "metadata": {
+      "version": "1.0.0",
+      "lastModified": "2026-03-12T12:06:50.988Z",
+      "taskCount": 14,
+      "completedCount": 14,
+      "tags": [
+        "projectsetup"
+      ]
+    }
+  }
+}

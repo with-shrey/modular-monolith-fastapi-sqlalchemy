@@ -1,0 +1,30 @@
+# Simplified Chinese translations
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: zh-Hans\n"
+
+msgid "errors.user.not_found"
+msgstr "用户未找到"
+
+msgid "errors.user.email_taken"
+msgstr "邮箱地址已被使用"
+
+msgid "errors.auth.invalid_credentials"
+msgstr "邮箱或密码无效"
+
+msgid "errors.auth.session_expired"
+msgstr "您的会话已过期，请重新登录"
+
+msgid "validation.email.invalid"
+msgstr "请输入有效的邮箱地址"
+
+msgid "validation.required"
+msgstr "此字段为必填项"
+
+msgid "validation.string.max_length"
+msgstr "值过长"
+
+msgid "validation.integer.min"
+msgstr "值过小"
